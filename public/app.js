@@ -16,16 +16,24 @@ const sidebar = document.querySelector("#sidebar");
 const toastRegion = document.querySelector("#toast-region");
 const geoInput = document.querySelector("#geojson-input");
 const csvInput = document.querySelector("#csv-input");
+const profileName = document.querySelector("#profile-name");
+const profileDetail = document.querySelector("#profile-detail");
+const profileStatus = document.querySelector("#profile-status");
+const connectionStatus = document.querySelector("#connection-status");
+const footerConnection = document.querySelector("#footer-connection");
 
 const state = {
   view: "overview",
-  language: "EN",
   geojson: null,
   selectedFeature: null,
   selectedIndex: null,
+  geojsonPersisted: false,
+  boundaryLoaded: false,
+  boundaryHasMore: false,
+  boundaryNextOffset: 0,
+  authenticated: false,
   sources: [],
   waves: [],
-  electionRecords: [],
   electionRecords: [],
   aggregates: [],
   importLog: [],
@@ -87,7 +95,7 @@ async function addElectionResult(form) {
   };
   try {
     await callApi("imports/election-results", { method: "POST", body: { rows: [result] } });
-    state.electionRecords.unshift(result);
+    await loadProductionData();
     addLog(`${result.election_year} ${result.election_type}`, "Election", `${result.constituency_id} · ${result.votes} votes`);
     form.reset();
     render();
@@ -115,12 +123,21 @@ function pageHeading(kicker, title, description, action = "") {
   return `<section class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><p>${description}</p></div>${action ? `<div class="heading-action">${action}</div>` : ""}</section>`;
 }
 
-function prototypeNotice() {
-  return `<div class="prototype-notice"><span class="notice-symbol">i</span><div><strong>Local prototype — no official records are loaded</strong><p>Files and entries remain in this browser session. Production access requires authentication and a role assignment.</p></div><button class="notice-link" data-view="safeguards">Review safeguards ${icon("arrow")}</button></div>`;
+function workspaceNotice() {
+  if (!isSupabaseConfigured) {
+    return `<div class="prototype-notice"><span class="notice-symbol">!</span><div><strong>Workspace connection is not configured</strong><p>Add the Supabase project URL and publishable key to enable sign-in and shared records.</p></div><button class="notice-link" data-view="safeguards">Review safeguards ${icon("arrow")}</button></div>`;
+  }
+  if (!state.profile) {
+    return `<div class="prototype-notice"><span class="notice-symbol">i</span><div><strong>Sign in to use shared workspace data</strong><p>Records are stored in the connected database. New accounts need an assigned platform role.</p></div><button class="notice-link" data-action="open-auth">Sign in ${icon("arrow")}</button></div>`;
+  }
+  const scope = state.profile.scope_level
+    ? `${state.profile.scope_level}${state.profile.scope_id ? ` · ${state.profile.scope_id}` : ""}`
+    : "Statewide";
+  return `<div class="prototype-notice"><span class="notice-symbol">✓</span><div><strong>Connected workspace · ${escapeHtml(state.profile.role)}</strong><p>Changes are saved to the shared database. Access scope: ${escapeHtml(scope)}.</p></div><button class="notice-link" data-view="safeguards">Review safeguards ${icon("arrow")}</button></div>`;
 }
 
 function metricCard(label, value, sub, foot, iconName, color = "green") {
-  return `<article class="metric-card"><div class="metric-top"><span>${label}</span><span class="metric-icon ${color}">${icon(iconName)}</span></div><div class="metric-value">${value}</div><div class="metric-sub">${sub}</div><div class="metric-foot"><span>${foot}</span><span class="tag tag-neutral">Local</span></div></article>`;
+  return `<article class="metric-card"><div class="metric-top"><span>${label}</span><span class="metric-icon ${color}">${icon(iconName)}</span></div><div class="metric-value">${value}</div><div class="metric-sub">${sub}</div><div class="metric-foot"><span>${foot}</span><span class="tag tag-neutral">${state.profile ? "Live" : "Pending"}</span></div></article>`;
 }
 
 function emptyInline(title, description, action = "") {
@@ -133,11 +150,11 @@ function overviewView() {
   const importCount = state.importLog.length;
   const queueCount = state.queuedResponses.length;
   return `${pageHeading("STATEWIDE WORKSPACE", "Statewide intelligence overview", "A privacy-first workspace for geography, election records, public-opinion research and source provenance.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import boundaries</button>`)}
-  ${prototypeNotice()}
+  ${workspaceNotice()}
   <section class="metric-grid">
-    ${metricCard("BOUNDARY FEATURES", featureCount, "Geometry loaded into this browser session.", "GeoJSON preview", "map", "green")}
-    ${metricCard("SOURCE RECORDS", sourceCount, "Source register entries in this session.", "Provenance", "source", "blue")}
-    ${metricCard("SURVEY WAVES", state.waves.length, "Fieldwork plans created locally.", "Research", "poll", "lilac")}
+    ${metricCard("BOUNDARY FEATURES", featureCount, state.geojsonPersisted ? "Stored boundary features." : "Preview loaded in this browser.", "GeoJSON", "map", "green")}
+    ${metricCard("SOURCE RECORDS", sourceCount, "Registered source records.", "Provenance", "source", "blue")}
+    ${metricCard("SURVEY WAVES", state.waves.length, "Saved fieldwork plans.", "Research", "poll", "lilac")}
     ${metricCard("IMPORTS", importCount, `${queueCount} offline response${queueCount === 1 ? "" : "s"} queued.`, "Validation log", "upload", "amber")}
   </section>
   <section class="dashboard-grid">
@@ -147,17 +164,17 @@ function overviewView() {
       <div class="map-legend"><span><i class="legend-dot"></i> Loaded geometry</span><span class="map-footnote">Browser memory only</span></div>
     </article>
     <article class="panel readiness-panel">
-      <div class="panel-heading"><div><div class="panel-kicker">READINESS</div><h2>Workspace checks</h2><p>What is available in this prototype.</p></div></div>
+      <div class="panel-heading"><div><div class="panel-kicker">READINESS</div><h2>Workspace checks</h2><p>Live connection and data status.</p></div></div>
       <div class="readiness-list">
         ${readinessRow("Local geometry preview", "GeoJSON polygons and feature properties", Boolean(state.geojson))}
         ${readinessRow("Source register", "Provenance and publication details", sourceCount > 0)}
         ${readinessRow("Survey planning", "Wave metadata and safeguards", state.waves.length > 0)}
-        ${readinessRow("Production API", "Authenticated Supabase connection", isSupabaseConfigured)}
+        ${readinessRow("Production API", "Authenticated Supabase connection", Boolean(state.profile))}
       </div>
       <button class="text-button readiness-link" data-view="safeguards">Review production requirements ${icon("arrow")}</button>
     </article>
   </section>
-  <article class="panel lower-panel"><div class="panel-heading"><div><div class="panel-kicker">RECENT ACTIVITY</div><h2>Session activity</h2></div><span class="tag tag-muted">This session</span></div>${state.importLog.length ? `<div class="activity-list">${state.importLog.slice(-4).reverse().map((entry) => `<div class="activity-item"><span class="activity-bullet"></span><span><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.detail)}</small></span><span class="activity-time">${escapeHtml(entry.time)}</span></div>`).join("")}</div>` : emptyInline("No activity yet", "Imports and source entries will appear here.")}</article>`;
+  <article class="panel lower-panel"><div class="panel-heading"><div><div class="panel-kicker">RECENT ACTIVITY</div><h2>Workspace activity</h2></div><span class="tag tag-muted">${state.profile ? "Current session" : "Sign in required"}</span></div>${state.importLog.length ? `<div class="activity-list">${state.importLog.slice(-4).reverse().map((entry) => `<div class="activity-item"><span class="activity-bullet"></span><span><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.detail)}</small></span><span class="activity-time">${escapeHtml(entry.time)}</span></div>`).join("")}</div>` : emptyInline("No recent activity", "Saved imports and source entries will appear here.")}</article>`;
 }
 
 function readinessRow(title, description, ready) {
@@ -200,7 +217,7 @@ function mapCanvas(geojson, compact = false) {
     const selected = state.selectedIndex === index ? " selected" : "";
     return path ? `<path class="boundary-shape${selected}" data-feature-index="${index}" d="${path}" tabindex="0" role="button" aria-label="Feature ${index + 1}"></path>` : "";
   }).join("");
-  return `<div class="map-canvas map-loaded"><svg class="boundary-svg" viewBox="0 0 1000 650" preserveAspectRatio="xMidYMid meet" aria-label="GeoJSON boundary preview">${shapes}</svg><div class="map-overlay"><strong>${features.length} features</strong><span>Local GeoJSON preview</span></div></div>`;
+  return `<div class="map-canvas map-loaded"><svg class="boundary-svg" viewBox="0 0 1000 650" preserveAspectRatio="xMidYMid meet" aria-label="GeoJSON boundary preview">${shapes}</svg><div class="map-overlay"><strong>${features.length} features</strong><span>${state.geojsonPersisted ? "Saved boundary data" : "Local GeoJSON preview"}</span></div></div>`;
 }
 
 function geographyView() {
@@ -208,11 +225,27 @@ function geographyView() {
   const detail = state.selectedIndex !== null && state.geojson?.features?.[state.selectedIndex]
     ? featureDetail(state.geojson.features[state.selectedIndex])
     : `<div class="details-empty"><span class="empty-icon">${icon("eye")}</span><strong>Select a feature</strong><p>Choose a polygon to inspect its non-sensitive properties.</p></div>`;
-  return `${pageHeading("GEOGRAPHY", "Map & geography", "Preview boundary geometry and inspect feature properties entirely in your browser.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import GeoJSON</button>`)}
-  <div class="map-toolbar panel"><div class="scope-select"><label>Geography level</label><select id="geography-level"><option>State</option><option>District</option><option>Constituency</option><option>Mandal</option></select></div><div class="scope-search"><label>Search feature properties</label><input id="feature-search" placeholder="Search names or properties"></div><button class="button button-secondary" data-action="open-geo">${icon("map")} Load boundary file</button></div>
-  <section class="geography-layout"><article class="panel large-map-panel"><div class="panel-heading"><div><div class="panel-kicker">BOUNDARY PREVIEW</div><h2>${hasMap ? "Loaded geometry" : "No geometry loaded"}</h2><p>${hasMap ? "Select a polygon to inspect properties." : "GeoJSON files stay in browser memory."}</p></div><span class="tag tag-neutral">${hasMap ? `${state.geojson.features.length} features` : "Empty"}</span></div>${hasMap ? mapCanvas(state.geojson) : `<div class="map-canvas map-empty"><div class="map-grid-pattern"></div><div class="map-empty-content"><span class="map-empty-icon">${icon("map")}</span><strong>Import a boundary file</strong><span>Supported: GeoJSON and JSON FeatureCollections.</span><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose file</button></div></div>`}</article>
+  return `${pageHeading("GEOGRAPHY", "Map & geography", "Preview and store verified administrative boundary geometry.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import GeoJSON</button>`)}
+  <div class="map-toolbar panel"><div class="scope-search"><label>Search feature properties</label><input id="feature-search" placeholder="Search names or properties"></div><button class="button button-secondary" data-action="open-geo">${icon("map")} Load boundary file</button></div>
+  <section class="geography-layout"><article class="panel large-map-panel"><div class="panel-heading"><div><div class="panel-kicker">BOUNDARY PREVIEW</div><h2>${hasMap ? "Loaded geometry" : "No geometry loaded"}</h2><p>${hasMap ? "Select a polygon to inspect properties." : "Load saved boundaries or preview a GeoJSON file."}</p></div><span class="tag tag-neutral">${hasMap ? `${state.geojson.features.length} features` : "Empty"}</span></div>${hasMap ? mapCanvas(state.geojson) : `<div class="map-canvas map-empty"><div class="map-grid-pattern"></div><div class="map-empty-content"><span class="map-empty-icon">${icon("map")}</span><strong>No boundary features available</strong><span>Import administrative units before saving their boundary geometry.</span><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose GeoJSON</button></div></div>`}</article>
   <aside class="panel geography-side"><div class="panel-heading"><div><div class="panel-kicker">FEATURE DETAIL</div><h2>Properties</h2></div></div>${detail}<div class="side-divider"></div><div class="panel-kicker">LAYERS</div><div class="layer-row"><span><input type="checkbox" checked disabled> Boundary geometry</span><span class="tag tag-green">Active</span></div><p class="side-caption">Personal coordinates and direct identifiers are excluded from detail panels.</p></aside></section>
-  ${hasMap ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">FEATURE TABLE</div><h2>Loaded features</h2></div><span class="table-caption">${state.geojson.features.length} records</span></div>${featureTable(state.geojson.features)}</article>` : ""}`;
+  ${hasMap ? `${boundaryImportPanel()}<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">FEATURE TABLE</div><h2>Loaded features</h2></div><span class="table-caption">${state.geojson.features.length} records</span></div>${featureTable(state.geojson.features)}</article>${state.boundaryHasMore ? `<button class="button button-secondary full-button" data-action="load-more-boundaries">Load more saved boundaries</button>` : ""}` : ""}`;
+}
+
+function boundaryImportPanel() {
+  const features = state.geojson?.features || [];
+  const propertyKeys = [...new Set(features.flatMap((feature) => Object.keys(feature.properties || {})))]
+    .filter((key) => !isRestrictedHeader(key.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")));
+  const propertyOptions = propertyKeys.map((key) => `<option value="${escapeHtml(key)}">${escapeHtml(key)}</option>`).join("");
+  const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
+  const canImport = state.profile && ["platform_admin", "state_analyst"].includes(state.profile.role);
+  return `<article class="panel import-target-panel"><div class="panel-heading"><div><div class="panel-kicker">PERSIST BOUNDARIES</div><h2>Save to the shared workspace</h2><p>Each feature ID must match an existing administrative unit. Import admin units first if needed.</p></div></div><form id="boundary-import-form" class="survey-form">
+    <label>Feature property containing admin unit IDs <span class="required">*</span><select name="unit_id_property" required ${propertyOptions ? "" : "disabled"}><option value="">Select a property</option>${propertyOptions}</select></label>
+    <div class="form-row"><label>Boundary version <span class="required">*</span><input name="boundary_version" required placeholder="e.g. 2026-official-v1"></label><label>Valid from <span class="required">*</span><input name="valid_from" type="date" required></label></div>
+    <label>Source <span class="required">*</span><select name="source_id" required ${sourceOptions ? "" : "disabled"}><option value="">Select a registered source</option>${sourceOptions}</select></label>
+    <button class="button button-primary full-button" type="submit" ${canImport ? "" : "disabled"}>${icon("upload")} Save ${features.length} boundaries</button>
+    ${!canImport ? `<p class="file-hint">Sign in with a platform_admin or state_analyst role to import boundaries.</p>` : ""}
+  </form></article>`;
 }
 
 function featureDetail(feature) {
@@ -235,7 +268,7 @@ function featureTable(features) {
 }
 
 function featureLabel(properties, index) {
-  const safeCodes = ["official_code", "admin_code", "district_code", "constituency_code", "mandal_code", "geography_id"];
+  const safeCodes = ["admin_unit_id", "official_code", "admin_code", "district_code", "constituency_code", "mandal_code", "geography_id"];
   const code = safeCodes.find((key) => properties[key] !== undefined && properties[key] !== "");
   return code ? properties[code] : `Feature ${index + 1}`;
 }
@@ -247,7 +280,7 @@ function electionsView() {
   const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
   const rows = records.map((record) => `<tr class="election-record-row" data-year="${escapeHtml(record.election_year)}" data-type="${escapeHtml(record.election_type)}"><td><strong>${escapeHtml(record.election_year)} · ${escapeHtml(record.election_type)}</strong><span class="cell-sub">${escapeHtml(record.source_id)}</span></td><td>${escapeHtml(record.constituency_name || record.constituency_id)}</td><td>${escapeHtml(record.candidate_name || record.candidate_id || "—")}</td><td>${escapeHtml(record.party_name || record.party_id || "—")}</td><td>${escapeHtml(record.votes)}</td><td><span class="tag tag-green">Source linked</span></td></tr>`).join("");
   return `${pageHeading("ELECTIONS", "Election records", "Review official, source-linked election results with year, type and constituency filters.", `<button class="button button-secondary" data-view="imports">${icon("upload")} Import data</button>`)}
-  ${prototypeNotice()}
+  ${workspaceNotice()}
   <section class="election-toolbar panel">
     <div class="scope-select"><label>Election year</label><select id="election-year"><option value="">All years</option>${years.map((year) => `<option>${year}</option>`).join("")}</select></div>
     <div class="scope-select"><label>Election type</label><select id="election-type"><option value="">All types</option>${types.map((type) => `<option>${escapeHtml(type)}</option>`).join("")}</select></div>
@@ -275,14 +308,22 @@ function surveysView() {
   const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
   const queueRows = state.queuedResponses.map((response) => `<tr><td><strong>${escapeHtml(response.question_code)}</strong><span class="cell-sub">${escapeHtml(response.response_code)}</span></td><td>${escapeHtml(response.geography_level)} · ${escapeHtml(response.geography_id)}</td><td>${escapeHtml(response.wave_id)}</td><td><span class="tag tag-amber">Queued</span></td></tr>`).join("");
   const aggregateRows = state.aggregates.map((aggregate) => `<tr><td><strong>${escapeHtml(aggregate.question_code)}</strong><span class="cell-sub">${escapeHtml(aggregate.response_code)}</span></td><td>${escapeHtml(aggregate.geography_level)} · ${escapeHtml(aggregate.geography_id)}</td><td>${escapeHtml(aggregate.unweighted_count)}</td><td>${aggregate.suppressed ? '<span class="tag tag-red">Suppressed</span>' : '<span class="tag tag-green">Published</span>'}</td></tr>`).join("");
-  return `${pageHeading("SURVEY RESEARCH", "Survey waves", "Plan fieldwork metadata and synchronize aggregate outputs with privacy safeguards.", `<button class="button button-primary" data-action="add-wave">${icon("plus")} Create wave</button>`)}
-  ${prototypeNotice()}
+  return `${pageHeading("SURVEY RESEARCH", "Survey waves", "Plan fieldwork metadata and synchronize aggregate outputs with privacy safeguards.", `<button class="button button-primary" data-action="focus-wave">${icon("plus")} Create wave</button>`)}
+  ${workspaceNotice()}
   <section class="survey-guidance-grid">
     ${guidanceCard("01", "Define the wave", "Set dates, sampling design, questionnaire version and consent version.")}
     ${guidanceCard("02", "Capture consent", "Fieldwork requires consent records and bounded retention for restricted responses.")}
     ${guidanceCard("03", "Publish aggregates", "Only geography-level outputs with suppression metadata are suitable for shared analysis.")}
   </section>
-  ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>Create a survey wave</h2><p>Wave metadata remains local in this prototype. Production synchronization requires an authenticated account and assigned role.</p><button class="button button-primary" data-action="add-wave">${icon("plus")} Create wave</button></article>`}
+  <article class="panel survey-form-panel"><div class="panel-kicker">NEW SURVEY WAVE</div><h2>Plan a wave</h2><p class="form-description">Enter reviewed fieldwork details. The wave is saved to the shared database.</p><form id="survey-wave-form" class="survey-form">
+    <div class="form-row"><label>Wave ID <input name="wave_id" placeholder="Optional; generated if blank"></label><label>Wave name <span class="required">*</span><input name="wave_name" required></label></div>
+    <div class="form-row"><label>Start date <span class="required">*</span><input name="start_date" type="date" required></label><label>End date <span class="required">*</span><input name="end_date" type="date" required></label></div>
+    <label>Sampling design <span class="required">*</span><textarea name="sampling_design" required></textarea></label>
+    <div class="form-row"><label>Questionnaire version <span class="required">*</span><input name="questionnaire_version" required></label><label>Consent version <span class="required">*</span><input name="consent_version" required></label></div>
+    <label>Status <span class="required">*</span><select name="status" required><option value="planned">Planned</option><option value="fieldwork">Fieldwork</option><option value="closed">Closed</option><option value="analysed">Analysed</option><option value="withdrawn">Withdrawn</option></select></label>
+    <button class="button button-primary full-button" type="submit">${icon("plus")} Save survey wave</button>
+  </form></article>
+  ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>No survey waves yet</h2><p>Create a reviewed wave to enable response capture and aggregate reporting.</p><button class="button button-primary" data-action="focus-wave">${icon("plus")} Create wave</button></article>`}
   <section class="survey-workflow-grid">
     <article class="panel survey-form-panel"><div class="panel-kicker">ENUMERATOR CAPTURE</div><h2>Queue a restricted response</h2><p class="form-description">Store only the permitted response fields. The browser queue is used for offline synchronization.</p><form id="response-form" class="survey-form">
       <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
@@ -316,7 +357,7 @@ function guidanceCard(number, title, description) {
 
 function sourcesView() {
   return `${pageHeading("PROVENANCE", "Source register", "Track publisher, dataset, publication date and retrieval details before importing data.", `<button class="button button-primary" data-action="focus-source">${icon("plus")} Add source</button>`)}
-  ${prototypeNotice()}
+  ${workspaceNotice()}
   <section class="source-layout">
     <article class="panel source-form-panel"><div class="panel-kicker">NEW REGISTER ENTRY</div><h2>Add a source</h2><p class="form-description">Use a stable source ID and a direct HTTPS URL when available.</p><form id="source-form">
       <label>Source ID <span class="required">*</span><input name="source_id" required placeholder="e.g. CEO-AP-2024"></label>
@@ -324,10 +365,11 @@ function sourcesView() {
       <label>Dataset name <span class="required">*</span><input name="dataset_name" required placeholder="Dataset title"></label>
       <div class="form-row"><label>Publication date<input name="publication_date" type="date"></label><label>Quality rating<select name="quality_rating"><option value="primary">Primary</option><option value="official_secondary">Official secondary</option><option value="secondary">Secondary</option><option value="unverified">Unverified</option></select></label></div>
       <label>Source URL<input name="source_url" type="url" placeholder="https://example.gov/..."></label>
+      <label>License terms<input name="license_terms" placeholder="License or reuse terms"></label>
       <label>Notes<textarea name="notes" placeholder="Scope, version or limitations"></textarea></label>
       <button class="button button-primary full-button" type="submit">${icon("plus")} Register source</button>
     </form></article>
-    <article class="panel source-list-panel"><div class="panel-heading"><div><div class="panel-kicker">REGISTERED SOURCES</div><h2>Source entries</h2><p>Local session entries with provenance metadata.</p></div><span class="tag tag-neutral">${state.sources.length} entries</span></div>${state.sources.length ? `<div class="table-scroll"><table><thead><tr><th>Source</th><th>Publisher</th><th>Quality</th><th>Retrieved</th></tr></thead><tbody>${state.sources.map((source) => `<tr><td><strong>${escapeHtml(source.dataset_name)}</strong><span class="cell-sub">${escapeHtml(source.source_id)}</span></td><td>${escapeHtml(source.publisher)}</td><td><span class="tag tag-green">${escapeHtml(source.quality_rating)}</span></td><td>${escapeHtml(source.retrieved_at?.slice(0, 10) || "—")}</td></tr>`).join("")}</tbody></table></div>` : emptyInline("No sources registered", "Add a source before importing linked data.")}</article>
+    <article class="panel source-list-panel"><div class="panel-heading"><div><div class="panel-kicker">REGISTERED SOURCES</div><h2>Source entries</h2><p>Shared provenance records used by imports and research outputs.</p></div><span class="tag tag-neutral">${state.sources.length} entries</span></div>${state.sources.length ? `<div class="table-scroll"><table><thead><tr><th>Source</th><th>Publisher</th><th>Quality</th><th>Retrieved</th></tr></thead><tbody>${state.sources.map((source) => `<tr><td><strong>${escapeHtml(source.dataset_name)}</strong><span class="cell-sub">${escapeHtml(source.source_id)}</span></td><td>${escapeHtml(source.publisher)}</td><td><span class="tag tag-green">${escapeHtml(source.quality_rating)}</span></td><td>${escapeHtml(source.retrieved_at?.slice(0, 10) || "—")}</td></tr>`).join("")}</tbody></table></div>` : emptyInline("No sources registered", "Add a source before importing linked data.")}</article>
   </section>`;
 }
 
@@ -336,9 +378,9 @@ function importsView() {
   const previewHeaders = csv?.headers.slice(0, 8) || [];
   const previewRows = csv?.data.slice(0, 10) || [];
   return `${pageHeading("DATA WORKFLOW", "Data imports", "Validate local files before any production import. Files are read in the browser and are not uploaded.", `<a class="button button-secondary" href="/template" download>${icon("file")} Download template</a>`)}
-  ${prototypeNotice()}
+  ${workspaceNotice()}
   <section class="import-cards">
-    <article class="panel import-card"><span class="import-icon green">${icon("map")}</span><div class="panel-kicker">BOUNDARY GEOMETRY</div><h2>GeoJSON boundary file</h2><p>Preview FeatureCollection polygons and inspect safe properties. Geometry stays in browser memory.</p><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose GeoJSON</button><span class="file-hint">.geojson or .json · local only</span></article>
+    <article class="panel import-card"><span class="import-icon green">${icon("map")}</span><div class="panel-kicker">BOUNDARY GEOMETRY</div><h2>GeoJSON boundary file</h2><p>Preview polygons, then save them with a source and administrative-unit ID mapping.</p><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose GeoJSON</button><span class="file-hint">.geojson or .json · save from Map &amp; geography</span></article>
     <article class="panel import-card"><span class="import-icon blue">${icon("database")}</span><div class="panel-kicker">STRUCTURED DATA</div><h2>CSV validation</h2><p>Check provenance, required columns and prohibited individual-response fields before import.</p><button class="button button-primary" data-action="open-csv">${icon("upload")} Choose CSV</button><span class="file-hint">.csv · local validation only</span></article>
   </section>
   ${csv ? `<article class="panel validation-panel"><span class="validation-icon">${icon("check")}</span><div><strong>${escapeHtml(csv.fileName)} validated</strong><p>${csv.rows} rows · ${csv.headers.length} columns · source-linked structure accepted</p></div><button class="text-button" data-action="clear-csv">Clear ${icon("arrow")}</button></article>
@@ -355,7 +397,7 @@ function safeguardsView() {
     ["04", "Source provenance", "Every dataset needs a stable source ID and retrieval information.", ["Publisher and dataset", "Publication date", "Quality and limitations"]]
   ];
   return `${pageHeading("PROTECTION", "Privacy & safeguards", "Operational guardrails for responsible statewide research and production deployment.", "")}
-  <div class="safeguard-banner"><span>${icon("shield")}</span><div><strong>This prototype is not a production system</strong><p>It does not establish authentication, authorization, encryption, backup, audit or retention controls. Use only non-sensitive test data.</p></div></div>
+  <div class="safeguard-banner"><span>${icon("shield")}</span><div><strong>Use only approved, source-linked research data</strong><p>Do not store direct identifiers or person-level political profiles. Confirm legal approvals, retention, backup, and device protections before fieldwork.</p></div></div>
   <section class="safeguards-grid">${cards.map(([number, title, description, bullets]) => `<article class="panel safeguard-card"><span class="safeguard-index">${number}</span><div><h2>${title}</h2><p>${description}</p><ul>${bullets.map((bullet) => `<li>${bullet}</li>`).join("")}</ul></div></article>`).join("")}</section>
   <article class="panel legal-note note-panel"><span class="note-icon">${icon("info")}</span><div><strong>Before production use</strong><p>Obtain current privacy, election-law, fieldwork and data-sharing approvals. Review the SQL migrations and edge-function policies with a security-qualified reviewer.</p></div></article>`;
 }
@@ -365,7 +407,25 @@ function render() {
   appContent.innerHTML = renderers[state.view]();
   topbarSection.textContent = viewNames[state.view];
   document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === state.view));
+  updateAccountUi();
   appContent.focus({ preventScroll: true });
+}
+
+function updateAccountUi() {
+  const signedIn = state.authenticated;
+  const connected = Boolean(state.profile);
+  authButton.textContent = signedIn ? "Sign out" : "Sign in";
+  profileName.textContent = connected ? state.profile.role.replaceAll("_", " ") : signedIn ? "Account needs approval" : "Not signed in";
+  profileDetail.textContent = connected
+    ? state.profile.scope_level
+      ? `${state.profile.scope_level}${state.profile.scope_id ? ` · ${state.profile.scope_id}` : ""}`
+      : "Statewide access"
+    : isSupabaseConfigured
+      ? signedIn ? "Ask an administrator to assign your role" : "Sign in to use shared records"
+      : "Connection not configured";
+  profileStatus.title = connected ? "Connected" : isSupabaseConfigured ? "Sign-in required" : "Not configured";
+  connectionStatus.innerHTML = `<span></span>${connected ? "Connected" : isSupabaseConfigured ? signedIn ? "Role required" : "Sign in required" : "Setup required"}`;
+  footerConnection.innerHTML = `Shared workspace <span class="footer-dot">·</span> ${connected ? "Connected" : isSupabaseConfigured ? "Sign in required" : "Not configured"}`;
 }
 
 function switchView(view) {
@@ -373,6 +433,9 @@ function switchView(view) {
   state.view = view;
   sidebar.classList.remove("sidebar-open");
   render();
+  if (view === "geography" && state.profile && !state.geojson && !state.boundaryLoaded) {
+    loadBoundaryPage(0).catch((error) => toast(error.message || "Could not load saved boundaries.", true));
+  }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -385,18 +448,91 @@ async function handleGeoFile(file) {
   try {
     const parsed = JSON.parse(await file.text());
     if (parsed.type !== "FeatureCollection" || !Array.isArray(parsed.features)) throw new Error("GeoJSON must be a FeatureCollection.");
+    if (parsed.features.length === 0 || parsed.features.length > 5000) throw new Error("GeoJSON must contain 1 to 5000 features.");
     if (!parsed.features.every((feature) => feature?.geometry && ["Polygon", "MultiPolygon"].includes(feature.geometry.type))) throw new Error("Only Polygon and MultiPolygon geometries are supported.");
     state.geojson = parsed;
+    state.geojsonPersisted = false;
+    state.boundaryLoaded = true;
+    state.boundaryHasMore = false;
+    state.csvData = null;
+    state.importLog = [];
+    state.queuedResponses = [];
     state.selectedFeature = null;
     state.selectedIndex = null;
+    state.view = "geography";
     addLog(file.name, "GeoJSON", `${parsed.features.length} polygon features`);
     render();
-    toast(`${file.name} loaded for local preview.`);
+    toast(`${file.name} loaded. Review it, then save verified features to the workspace.`);
   } catch (error) {
     toast(error.message || "Could not read GeoJSON.", true);
   } finally {
     geoInput.value = "";
   }
+}
+
+async function importBoundaryGeometry(form) {
+  if (!state.profile || !["platform_admin", "state_analyst"].includes(state.profile.role)) {
+    toast("Sign in with a platform_admin or state_analyst role to import boundaries.", true);
+    openAuth();
+    return;
+  }
+  if (!state.geojson) {
+    toast("Choose a GeoJSON file first.", true);
+    return;
+  }
+  const values = Object.fromEntries(new FormData(form));
+  const propertyKey = String(values.unit_id_property || "");
+  const features = state.geojson.features;
+  const ids = features.map((feature) => String(feature.properties?.[propertyKey] ?? "").trim());
+  if (!propertyKey || ids.some((id) => !id)) {
+    toast("Every feature must have a non-empty administrative unit ID in the selected property.", true);
+    return;
+  }
+  if (new Set(ids).size !== ids.length) {
+    toast("Administrative unit IDs must be unique within this boundary file.", true);
+    return;
+  }
+  const rows = features.map((feature, index) => ({
+    admin_unit_id: ids[index],
+    boundary_version: String(values.boundary_version).trim(),
+    valid_from: values.valid_from,
+    source_id: values.source_id,
+    geom: feature.geometry
+  }));
+  try {
+    const result = await callApi("imports/boundaries", { method: "POST", body: { rows } });
+    state.geojsonPersisted = features.length > 0 || offset > 0;
+    state.boundaryLoaded = false;
+    addLog("Administrative boundaries", "Production import", `${result.rows} features saved`);
+    try {
+      await loadBoundaryPage(0);
+    } catch (error) {
+      render();
+      toast(`Boundaries were saved, but the map could not be refreshed: ${error.message}`, true);
+      return;
+    }
+    render();
+    toast(`${result.rows} boundary features saved to the shared workspace.`);
+  } catch (error) {
+    toast(error.message || "Boundary import failed.", true);
+  }
+}
+
+async function loadBoundaryPage(offset) {
+  const result = await callApi(`boundaries?limit=500&offset=${offset}`);
+  const features = result.features || [];
+  if (offset === 0) {
+    state.geojson = features.length ? { type: "FeatureCollection", features } : null;
+    state.selectedFeature = null;
+    state.selectedIndex = null;
+  } else if (state.geojson) {
+    state.geojson.features.push(...features);
+  }
+  state.geojsonPersisted = true;
+  state.boundaryLoaded = true;
+  state.boundaryHasMore = Boolean(result.has_more);
+  state.boundaryNextOffset = Number(result.next_offset) || 0;
+  render();
 }
 
 async function handleCsvFile(file) {
@@ -412,40 +548,45 @@ async function handleCsvFile(file) {
   } finally {
     csvInput.value = "";
   }
+}
 
-  async function importCsvData() {
-    if (!state.csvData) {
-      toast("Validate a CSV file first.", true);
-      return;
-    }
-    const target = document.querySelector("#import-target")?.value;
-    if (!target) {
-      toast("Select a production destination.", true);
-      return;
-    }
-    if (!state.profile || !isSupabaseConfigured) {
-      toast("Sign in with a production role to import records.", true);
-      openAuth();
-      return;
-    }
-    try {
-      const rows = normalizeImportRows(state.csvData.data);
-      const response = await callApi(`imports/${target}`, {
-        method: "POST",
-        body: { rows }
-      });
-      state.csvData.imported = true;
-      addLog(state.csvData.fileName, "Production import", `${response.rows} rows -> ${target}`);
-      await loadProductionData();
-      render();
-      toast(`${response.rows} rows imported to ${target}.`);
-    } catch (error) {
-      toast(error.message || "Production import failed.", true);
-    }
+async function importCsvData() {
+  if (!state.csvData) {
+    toast("Validate a CSV file first.", true);
+    return;
+  }
+  const target = document.querySelector("#import-target")?.value;
+  if (!target) {
+    toast("Select a production destination.", true);
+    return;
+  }
+  if (!state.profile || !isSupabaseConfigured) {
+    toast("Sign in with a production role to import records.", true);
+    openAuth();
+    return;
+  }
+  try {
+    const rows = normalizeImportRows(state.csvData.data);
+    const response = await callApi(`imports/${target}`, {
+      method: "POST",
+      body: { rows }
+    });
+    state.csvData.imported = true;
+    addLog(state.csvData.fileName, "Production import", `${response.rows} rows -> ${target}`);
+    await loadProductionData();
+    render();
+    toast(`${response.rows} rows imported to ${target}.`);
+  } catch (error) {
+    toast(error.message || "Production import failed.", true);
   }
 }
 
 async function registerSource(form) {
+  if (!state.profile) {
+    toast("Sign in with an assigned role to save source records.", true);
+    openAuth();
+    return;
+  }
   const values = Object.fromEntries(new FormData(form));
   const sourceId = values.source_id.trim();
   if (!sourceId || !values.publisher.trim() || !values.dataset_name.trim()) {
@@ -457,54 +598,63 @@ async function registerSource(form) {
     return;
   }
   const source = {
-    ...values,
     source_id: sourceId,
+    publisher: values.publisher.trim(),
+    dataset_name: values.dataset_name.trim(),
+    source_url: values.source_url.trim() || null,
+    publication_date: values.publication_date || null,
+    license_terms: values.license_terms.trim() || null,
+    notes: values.notes.trim() || null,
     retrieved_at: new Date().toISOString(),
     quality_rating: values.quality_rating || "unverified"
   };
   try {
-    if (state.profile && isSupabaseConfigured) {
-      await callApi("sources", { method: "POST", body: source });
-    }
-    state.sources.unshift(source);
+    await callApi("sources", { method: "POST", body: source });
+    await loadProductionData();
     addLog(source.dataset_name, "Source", `${source.source_id} · ${source.publisher}`);
     form.reset();
     render();
-    toast(state.profile ? "Source registered in production." : "Source registered in this session.");
+    toast("Source saved to the shared workspace.");
   } catch (error) {
     toast(error.message || "Could not register source.", true);
   }
 }
 
-async function createWave() {
-  const waveId = `WAVE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-  const today = new Date();
-  const end = new Date(today);
-  end.setDate(today.getDate() + 14);
+async function saveSurveyWave(form) {
+  if (!state.profile) {
+    toast("Sign in with an assigned role to save survey waves.", true);
+    openAuth();
+    return;
+  }
+  const values = Object.fromEntries(new FormData(form));
   const wave = {
-    wave_id: waveId,
-    wave_name: `Survey wave ${state.waves.length + 1}`,
-    start_date: today.toISOString().slice(0, 10),
-    end_date: end.toISOString().slice(0, 10),
-    sampling_design: "To be reviewed",
-    questionnaire_version: "draft-1",
-    consent_version: "draft-1",
-    status: "planned"
+    wave_id: String(values.wave_id || `WAVE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`).trim(),
+    wave_name: String(values.wave_name).trim(),
+    start_date: values.start_date,
+    end_date: values.end_date,
+    sampling_design: String(values.sampling_design).trim(),
+    questionnaire_version: String(values.questionnaire_version).trim(),
+    consent_version: String(values.consent_version).trim(),
+    status: values.status
   };
   try {
-    if (state.profile && isSupabaseConfigured) {
-      await callApi("survey-waves", { method: "POST", body: wave });
-    }
-    state.waves.unshift(wave);
-    addLog(wave.wave_name, "Survey wave", state.profile ? "Production wave metadata" : "Local planning metadata");
+    await callApi("survey-waves", { method: "POST", body: wave });
+    await loadProductionData();
+    addLog(wave.wave_name, "Survey wave", "Saved to the shared workspace");
+    form.reset();
     render();
-    toast(state.profile ? "Survey wave added to production." : "Survey wave added locally.");
+    toast("Survey wave saved.");
   } catch (error) {
     toast(error.message || "Could not create survey wave.", true);
   }
 }
 
 async function queueResponse(form) {
+  if (!state.profile || !["enumerator", "platform_admin"].includes(state.profile.role)) {
+    toast("Sign in with an enumerator or platform_admin role to capture responses.", true);
+    openAuth();
+    return;
+  }
   const values = Object.fromEntries(new FormData(form));
   const response = {
     response_id: crypto.randomUUID(),
@@ -517,7 +667,7 @@ async function queueResponse(form) {
     consent_recorded: values.consent_recorded === "true",
     collected_at: new Date().toISOString(),
     retention_until: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    enumerator_id: state.profile?.user_id || "local-enumerator",
+    enumerator_id: state.profile.user_id,
     duration_seconds: values.duration_seconds ? Number(values.duration_seconds) : undefined
   };
   if (!response.wave_id || !response.geography_id || !response.question_code || !response.response_code || !response.consent_recorded) {
@@ -526,7 +676,7 @@ async function queueResponse(form) {
   }
   try {
     await enqueueResponse(response);
-    state.queuedResponses = await listQueuedResponses();
+    await loadQueuedResponses();
     form.reset();
     render();
     toast("Restricted response queued on this device.");
@@ -556,7 +706,7 @@ async function publishAggregate(form) {
   };
   try {
     await callApi("survey-aggregates", { method: "POST", body: aggregate });
-    state.aggregates.unshift(aggregate);
+    await loadProductionData();
     addLog(`${aggregate.question_code} · ${aggregate.response_code}`, "Aggregate", `${aggregate.geography_level} · ${aggregate.geography_id}`);
     form.reset();
     render();
@@ -578,7 +728,8 @@ async function syncQueuedResponses() {
       openAuth();
       return;
     }
-    const queued = await listQueuedResponses();
+    await loadQueuedResponses();
+    const queued = state.queuedResponses;
     for (const response of queued) {
       await callApi("survey-responses", {
         method: "POST",
@@ -589,7 +740,7 @@ async function syncQueuedResponses() {
       });
       await removeQueuedResponse(response.response_id);
     }
-    state.queuedResponses = await listQueuedResponses();
+    await loadQueuedResponses();
     render();
     toast(`${queued.length} response${queued.length === 1 ? "" : "s"} synchronized.`);
   } catch (error) {
@@ -617,6 +768,16 @@ async function loadProductionData() {
   state.waves = wavesResponse.waves || [];
   state.aggregates = aggregatesResponse.aggregates || [];
   state.electionRecords = electionsResponse.records || [];
+  await loadQueuedResponses();
+}
+
+async function loadQueuedResponses() {
+  if (!state.profile) {
+    state.queuedResponses = [];
+    return;
+  }
+  const queued = await listQueuedResponses();
+  state.queuedResponses = queued.filter((response) => response.enumerator_id === state.profile.user_id);
 }
 
 async function authenticate(event) {
@@ -629,13 +790,16 @@ async function authenticate(event) {
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
+    state.authenticated = Boolean(data.session);
+    updateAccountUi();
     const profileResponse = await callApi("me");
     state.profile = profileResponse.profile;
     await loadProductionData();
     authDialog.close();
-    authButton.textContent = "Signed in";
+    updateAccountUi();
     toast(`Signed in as ${email}.`);
   } catch (error) {
+    updateAccountUi();
     authError.textContent = error.message || "Sign-in failed.";
     authError.hidden = false;
   } finally {
@@ -656,7 +820,7 @@ async function signUp() {
   try {
     const { error } = await supabase.auth.signUp({ email, password });
     if (error) throw error;
-    authError.textContent = "Account created. Confirm your email, then sign in.";
+    authError.textContent = "Account created. Confirm your email, then ask an administrator to assign your platform role.";
     authError.hidden = false;
   } catch (error) {
     authError.textContent = error.message || "Account creation failed.";
@@ -666,18 +830,47 @@ async function signUp() {
 
 async function refreshSession() {
   if (!supabase) return;
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  state.authenticated = Boolean(data.session);
+  updateAccountUi();
   if (data.session) {
-    authButton.textContent = "Signed in";
     try {
       const response = await callApi("me");
       state.profile = response.profile;
       await loadProductionData();
+      updateAccountUi();
     } catch (error) {
       state.profile = null;
+      updateAccountUi();
       toast(error.message || "Could not load production records.", true);
     }
   }
+}
+
+async function signOut() {
+  if (!supabase) return;
+  const { error } = await supabase.auth.signOut();
+  if (error) {
+    toast(error.message || "Could not sign out.", true);
+    return;
+  }
+  state.authenticated = false;
+  state.profile = null;
+  state.sources = [];
+  state.waves = [];
+  state.electionRecords = [];
+  state.aggregates = [];
+  state.geojson = null;
+  state.geojsonPersisted = false;
+  state.boundaryLoaded = false;
+  state.boundaryHasMore = false;
+  state.boundaryNextOffset = 0;
+  state.selectedFeature = null;
+  state.selectedIndex = null;
+  updateAccountUi();
+  render();
+  toast("Signed out.");
 }
 
 document.addEventListener("click", (event) => {
@@ -692,8 +885,11 @@ document.addEventListener("click", (event) => {
     state.csvData = null;
     render();
   }
+  if (action === "focus-wave") document.querySelector("[name='wave_name']")?.focus();
   if (action === "focus-source") document.querySelector("[name='source_id']")?.focus();
-  if (action === "add-wave") createWave();
+  if (action === "load-more-boundaries") {
+    loadBoundaryPage(state.boundaryNextOffset).catch((error) => toast(error.message || "Could not load more boundaries.", true));
+  }
   if (action === "close-auth") authDialog.close();
   if (action === "sync-queue") syncQueuedResponses();
   if (action === "open-auth") openAuth();
@@ -710,9 +906,6 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  if (event.target.id === "geography-level") {
-    toast(`Scope set to ${event.target.value}.`);
-  }
   if (event.target.id === "election-year" || event.target.id === "election-type") {
     applyElectionFilters();
   }
@@ -722,6 +915,14 @@ document.addEventListener("submit", (event) => {
   if (event.target.id === "source-form") {
     event.preventDefault();
     registerSource(event.target);
+  }
+  if (event.target.id === "survey-wave-form") {
+    event.preventDefault();
+    saveSurveyWave(event.target);
+  }
+  if (event.target.id === "boundary-import-form") {
+    event.preventDefault();
+    importBoundaryGeometry(event.target);
   }
   if (event.target.id === "response-form") {
     event.preventDefault();
@@ -780,12 +981,7 @@ document.addEventListener("click", (event) => {
 });
 
 document.querySelector("#mobile-menu").addEventListener("click", () => sidebar.classList.toggle("sidebar-open"));
-document.querySelector("#language-toggle").addEventListener("click", () => {
-  state.language = state.language === "EN" ? "TE" : "EN";
-  document.querySelector("#language-toggle").innerHTML = `${state.language} <span>⌄</span>`;
-  toast(state.language === "TE" ? "Telugu interface label selected." : "English interface selected.");
-});
-authButton.addEventListener("click", openAuth);
+authButton.addEventListener("click", () => state.authenticated ? signOut() : openAuth());
 authForm.addEventListener("submit", authenticate);
 authSignup.addEventListener("click", signUp);
 geoInput.addEventListener("change", () => {
@@ -799,11 +995,10 @@ csvInput.addEventListener("change", () => {
 
 async function initialize() {
   try {
-    state.queuedResponses = await listQueuedResponses();
-  } catch {
-    state.queuedResponses = [];
+    await refreshSession();
+  } catch (error) {
+    toast(error.message || "Could not restore the sign-in session.", true);
   }
-  await refreshSession();
   render();
 }
 

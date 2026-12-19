@@ -17,6 +17,14 @@ const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
+function fromSchema(qualifiedName: string) {
+  const separator = qualifiedName.indexOf(".");
+  if (separator < 1 || separator === qualifiedName.length - 1 || qualifiedName.indexOf(".", separator + 1) !== -1) {
+    throw new Error(`Invalid table name: ${qualifiedName}`);
+  }
+  return serviceClient.schema(qualifiedName.slice(0, separator)).from(qualifiedName.slice(separator + 1));
+}
+
 type AppProfile = {
   user_id: string;
   role: "platform_admin" | "state_analyst" | "district_manager" | "mandal_coordinator" | "enumerator";
@@ -40,8 +48,7 @@ async function authenticate(request: Request) {
   const { data, error } = await authClient.auth.getUser(token);
   if (error || !data.user) return { error: json({ error: "Invalid or expired session" }, 401) };
 
-  const { data: profile, error: profileError } = await serviceClient
-    .from("audit.app_user")
+  const { data: profile, error: profileError } = await fromSchema("audit.app_user")
     .select("user_id, role, scope_level, scope_id, active")
     .eq("user_id", data.user.id)
     .eq("active", true)
@@ -73,7 +80,7 @@ async function auditEvent(
   purpose?: string,
   metadata?: Record<string, unknown>
 ) {
-  await serviceClient.from("audit.event_log").insert({
+  const { error } = await fromSchema("audit.event_log").insert({
     actor_id: userId,
     action,
     object_type: objectType,
@@ -81,6 +88,7 @@ async function auditEvent(
     purpose,
     metadata
   });
+  if (error) throw error;
 }
 
 function requireHttpsSource(url: unknown) {
@@ -217,9 +225,37 @@ Deno.serve(async (request) => {
       return json({ user: { id: user.id, email: user.email }, profile });
     }
 
+    if (request.method === "GET" && path === "boundaries") {
+      const requestedLimit = Number(url.searchParams.get("limit") || 500);
+      const offset = Number(url.searchParams.get("offset") || 0);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 500) {
+        return json({ error: "limit must be an integer from 1 to 500" }, 400);
+      }
+      if (!Number.isInteger(offset) || offset < 0) {
+        return json({ error: "offset must be a non-negative integer" }, 400);
+      }
+      const { data, error } = await serviceClient.rpc("ap2029_list_admin_boundaries", {
+        p_limit: requestedLimit + 1,
+        p_offset: offset
+      });
+      if (error) throw error;
+      const rows = data ?? [];
+      const features = rows.slice(0, requestedLimit).map((row) => ({
+        type: "Feature",
+        geometry: row.geom,
+        properties: {
+          admin_unit_id: row.admin_unit_id,
+          boundary_version: row.boundary_version,
+          valid_from: row.valid_from,
+          valid_to: row.valid_to,
+          source_id: row.source_id
+        }
+      }));
+      return json({ features, has_more: rows.length > requestedLimit, next_offset: offset + features.length });
+    }
+
     if (request.method === "GET" && path === "sources") {
-      const { data, error } = await serviceClient
-        .from("core.source_register")
+      const { data, error } = await fromSchema("core.source_register")
         .select("*")
         .order("retrieved_at", { ascending: false })
         .limit(500);
@@ -230,15 +266,14 @@ Deno.serve(async (request) => {
     if (request.method === "POST" && path === "sources") {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       validateSource(body);
-      const { error } = await serviceClient.from("core.source_register").upsert(body, { onConflict: "source_id" });
+      const { error } = await fromSchema("core.source_register").upsert(body, { onConflict: "source_id" });
       if (error) throw error;
       await auditEvent(user.id, "source.upsert", "source_register", String(body.source_id), "Register source before data import");
       return json({ ok: true, source_id: body.source_id });
     }
 
     if (request.method === "GET" && path === "survey-waves") {
-      const { data, error } = await serviceClient
-        .from("research.survey_wave")
+      const { data, error } = await fromSchema("research.survey_wave")
         .select("*")
         .order("start_date", { ascending: false })
         .limit(200);
@@ -249,7 +284,7 @@ Deno.serve(async (request) => {
     if (request.method === "POST" && path === "survey-waves") {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       validateWave(body);
-      const { error } = await serviceClient.from("research.survey_wave").upsert(body, { onConflict: "wave_id" });
+      const { error } = await fromSchema("research.survey_wave").upsert(body, { onConflict: "wave_id" });
       if (error) throw error;
       await auditEvent(user.id, "survey_wave.upsert", "survey_wave", String(body.wave_id), "Plan or update survey wave");
       return json({ ok: true, wave_id: body.wave_id });
@@ -270,7 +305,7 @@ Deno.serve(async (request) => {
         enumerator_id: body.enumerator_id || user.id,
         quality_flag: body.quality_flag || "pending"
       };
-      const { error } = await serviceClient.from("research.survey_response_restricted").insert(responseRow);
+      const { error } = await fromSchema("research.survey_response_restricted").insert(responseRow);
       if (error) throw error;
       await auditEvent(user.id, "survey_response.insert", "survey_response", String(responseRow.response_id), "Offline survey synchronization");
       return json({ ok: true, response_id: responseRow.response_id });
@@ -279,7 +314,7 @@ Deno.serve(async (request) => {
     if (request.method === "GET" && path === "survey-aggregates") {
       const geographyLevel = url.searchParams.get("geography_level");
       const geographyId = url.searchParams.get("geography_id");
-      let query = serviceClient.from("research.survey_aggregate").select("*").order("created_at", { ascending: false }).limit(500);
+      let query = fromSchema("research.survey_aggregate").select("*").order("created_at", { ascending: false }).limit(500);
       if (geographyLevel) query = query.eq("geography_level", geographyLevel);
       if (geographyId) query = query.eq("geography_id", geographyId);
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) query = query.eq("suppressed", false);
@@ -292,8 +327,7 @@ Deno.serve(async (request) => {
       const year = url.searchParams.get("election_year");
       const type = url.searchParams.get("election_type");
       const constituencyId = url.searchParams.get("constituency_id");
-      let query = serviceClient
-        .from("core.election_result")
+      let query = fromSchema("core.election_result")
         .select("*")
         .order("election_year", { ascending: false })
         .limit(500);
@@ -309,13 +343,13 @@ Deno.serve(async (request) => {
       const constituencyIds = [...new Set(records.map((record) => record.constituency_id).filter(Boolean))];
       const [candidateResponse, partyResponse, constituencyResponse] = await Promise.all([
         candidateIds.length
-          ? serviceClient.from("core.candidate").select("candidate_id,name_as_published,party_id").in("candidate_id", candidateIds)
+          ? fromSchema("core.candidate").select("candidate_id,name_as_published,party_id").in("candidate_id", candidateIds)
           : Promise.resolve({ data: [], error: null }),
         partyIds.length
-          ? serviceClient.from("core.party").select("party_id,name_en,abbreviation").in("party_id", partyIds)
+          ? fromSchema("core.party").select("party_id,name_en,abbreviation").in("party_id", partyIds)
           : Promise.resolve({ data: [], error: null }),
         constituencyIds.length
-          ? serviceClient.from("core.constituency").select("constituency_id,name_en,eci_number").in("constituency_id", constituencyIds)
+          ? fromSchema("core.constituency").select("constituency_id,name_en,eci_number").in("constituency_id", constituencyIds)
           : Promise.resolve({ data: [], error: null })
       ]);
       if (candidateResponse.error) throw candidateResponse.error;
@@ -338,7 +372,7 @@ Deno.serve(async (request) => {
     if (request.method === "POST" && path === "survey-aggregates") {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       validateAggregate(body);
-      const { error } = await serviceClient.from("research.survey_aggregate").insert(body);
+      const { error } = await fromSchema("research.survey_aggregate").insert(body);
       if (error) throw error;
       await auditEvent(user.id, "survey_aggregate.insert", "survey_aggregate", undefined, "Publish aggregate research output");
       return json({ ok: true });
@@ -350,22 +384,23 @@ Deno.serve(async (request) => {
       const importType = path.replace("imports/", "");
       if (importType === "boundaries") {
         validateRows(rows, ["admin_unit_id", "boundary_version", "valid_from", "source_id"]);
-        for (const row of rows as Record<string, unknown>[]) {
+        const boundaryRows = rows as Record<string, unknown>[];
+        const ids = new Set<string>();
+        for (const row of boundaryRows) {
           if (!row.geom || typeof row.geom !== "object" || Array.isArray(row.geom)) {
             throw new Error("Every boundary row requires a GeoJSON geometry object");
           }
-          const { error } = await serviceClient.rpc("import_boundary_feature", {
-            p_admin_unit_id: row.admin_unit_id,
-            p_boundary_version: row.boundary_version,
-            p_valid_from: row.valid_from,
-            p_valid_to: row.valid_to ?? null,
-            p_geom: row.geom,
-            p_source_id: row.source_id
-          });
-          if (error) throw error;
+          if (!isDate(row.valid_from) || (row.valid_to && !isDate(row.valid_to))) {
+            throw new Error("Boundary validity dates must use YYYY-MM-DD");
+          }
+          const uniqueId = `${row.admin_unit_id}\u0000${row.boundary_version}`;
+          if (ids.has(uniqueId)) throw new Error("Boundary unit and version pairs must be unique within an import");
+          ids.add(uniqueId);
         }
+        const { data, error } = await serviceClient.rpc("ap2029_import_admin_boundaries", { p_rows: rows });
+        if (error) throw error;
         await auditEvent(user.id, "boundary_import.upsert", "core.admin_boundary", undefined, "Import verified boundary geometry", { rows: (rows as unknown[]).length });
-        return json({ ok: true, rows: (rows as unknown[]).length });
+        return json({ ok: true, rows: data });
       }
       const tables: Record<string, { table: string; required: string[] }> = {
         "admin-units": { table: "core.admin_unit", required: ["admin_unit_id", "unit_type", "name_en", "valid_from", "source_id"] },
@@ -384,7 +419,7 @@ Deno.serve(async (request) => {
       if (importType === "election-results") {
         for (const row of rows as Record<string, unknown>[]) validateElectionResult(row);
       }
-      const { error } = await serviceClient.from(target.table).upsert(rows as Record<string, unknown>[]);
+      const { error } = await fromSchema(target.table).upsert(rows as Record<string, unknown>[]);
       if (error) throw error;
       await auditEvent(user.id, "data_import.upsert", target.table, undefined, `Import ${importType}`, { rows: (rows as unknown[]).length });
       return json({ ok: true, rows: (rows as unknown[]).length });
@@ -392,13 +427,13 @@ Deno.serve(async (request) => {
 
     if (request.method === "GET" && path === "dashboard") {
       const queries = [
-        serviceClient.from("core.source_register").select("source_id", { count: "exact", head: true }),
-        serviceClient.from("core.admin_unit").select("admin_unit_id", { count: "exact", head: true }),
-        serviceClient.from("core.constituency").select("constituency_id", { count: "exact", head: true }),
-        serviceClient.from("core.polling_station").select("booth_id", { count: "exact", head: true }),
-        serviceClient.from("core.election_result").select("result_id", { count: "exact", head: true }),
-        serviceClient.from("research.survey_wave").select("wave_id", { count: "exact", head: true }),
-        serviceClient.from("research.survey_aggregate").select("aggregate_id", { count: "exact", head: true })
+        fromSchema("core.source_register").select("source_id", { count: "exact", head: true }),
+        fromSchema("core.admin_unit").select("admin_unit_id", { count: "exact", head: true }),
+        fromSchema("core.constituency").select("constituency_id", { count: "exact", head: true }),
+        fromSchema("core.polling_station").select("booth_id", { count: "exact", head: true }),
+        fromSchema("core.election_result").select("result_id", { count: "exact", head: true }),
+        fromSchema("research.survey_wave").select("wave_id", { count: "exact", head: true }),
+        fromSchema("research.survey_aggregate").select("aggregate_id", { count: "exact", head: true })
       ];
       const results = await Promise.all(queries);
       for (const result of results) if (result.error) throw result.error;

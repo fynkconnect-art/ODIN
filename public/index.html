@@ -31,8 +31,8 @@
           <button class="nav-link" data-view="safeguards"><span class="nav-icon">◇</span><span>Privacy &amp; safeguards</span></button>
           <div class="profile-card">
             <span class="avatar">AP</span>
-            <span><strong>Local workspace</strong><small>No account connected</small></span>
-            <span class="status-dot" title="Local only"></span>
+            <span><strong id="profile-name">Not signed in</strong><small id="profile-detail">Sign in to use shared records</small></span>
+            <span class="status-dot" id="profile-status" title="Sign-in required"></span>
           </div>
         </div>
       </aside>
@@ -42,9 +42,8 @@
           <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation">☰</button>
           <div class="topbar-breadcrumb"><span>Andhra Pradesh</span><span class="crumb-divider">/</span><strong id="topbar-section">Overview</strong></div>
           <div class="topbar-actions">
-            <span class="prototype-pill"><span></span> Local prototype</span>
+            <span class="prototype-pill" id="connection-status"><span></span> Checking connection</span>
             <button class="auth-button" id="auth-button">Sign in</button>
-            <button class="language-button" id="language-toggle" title="Switch interface language">EN <span>⌄</span></button>
             <button class="help-button" data-view="safeguards" aria-label="Privacy and safeguards">?</button>
           </div>
         </header>
@@ -53,7 +52,7 @@
 
         <footer class="footer">
           <span>AP 2029 <span class="footer-dot">·</span> Statewide research workspace</span>
-          <span>Prototype build <span class="footer-dot">·</span> No official datasets loaded</span>
+          <span id="footer-connection">Shared workspace <span class="footer-dot">·</span> Checking connection</span>
         </footer>
       </main>
     </div>
@@ -66,7 +65,6 @@
         <p class="dialog-intro">Use an approved account. Platform roles and geography scopes are assigned by an administrator.</p>
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
-        <label id="mfa-field" hidden>MFA code<input name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"></label>
         <div class="auth-error" id="auth-error" hidden></div>
         <div class="dialog-actions">
           <button type="button" class="button button-secondary" id="auth-signup">Create account</button>
