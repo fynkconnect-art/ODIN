@@ -73,7 +73,7 @@ export function mountGeography3d(container, geojson, onFeatureSelect) {
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.replaceChildren(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -81,7 +81,7 @@ export function mountGeography3d(container, geojson, onFeatureSelect) {
   scene.fog = new THREE.Fog(0xf4f7f3, 150, 260);
 
   const camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.1, 500);
-  camera.position.set(85, -105, 105);
+  camera.position.set(0, -165, 135);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -98,7 +98,7 @@ export function mountGeography3d(container, geojson, onFeatureSelect) {
   scene.add(sun);
 
   const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(95, 64),
+    new THREE.CircleGeometry(145, 64),
     new THREE.MeshStandardMaterial({ color: 0xe9eee9, roughness: 1 })
   );
   ground.position.z = -1.1;
