@@ -150,16 +150,40 @@ function validateWave(body: Record<string, unknown>) {
 }
 
 function validateResponse(body: Record<string, unknown>) {
-  for (const key of ["wave_id", "geography_level", "geography_id", "question_code", "response_code", "collection_channel", "collected_at", "retention_until"]) {
+  for (const key of [
+    "wave_id",
+    "geography_level",
+    "geography_id",
+    "question_code",
+    "response_code",
+    "collection_channel",
+    "collected_at",
+    "retention_until",
+    "consent_language",
+    "consent_version",
+    "organisation_name",
+    "sponsor_disclosure",
+    "contact_line",
+    "language_used"
+  ]) {
     if (!requireNonEmpty(body[key])) throw new Error(`${key} is required`);
   }
   if (!["state", "district", "constituency", "mandal"].includes(String(body.geography_level))) {
     throw new Error("geography_level is invalid");
   }
   if (body.consent_recorded !== true) throw new Error("consent_recorded must be true");
+  if (!["English", "Telugu"].includes(String(body.consent_language))) throw new Error("consent_language is invalid");
+  if (String(body.consent_version) !== "C-1.0") throw new Error("consent_version is invalid");
+  if (!["English", "Telugu"].includes(String(body.language_used))) throw new Error("language_used is invalid");
   if (!isDate(body.retention_until)) throw new Error("retention_until must use YYYY-MM-DD");
   if (body.duration_seconds !== undefined && (!Number.isInteger(body.duration_seconds) || Number(body.duration_seconds) < 0)) {
     throw new Error("duration_seconds must be a non-negative integer");
+  }
+  if (body.location_verified !== undefined && typeof body.location_verified !== "boolean") {
+    throw new Error("location_verified must be boolean");
+  }
+  if (body.dedup_token !== undefined && !requireNonEmpty(body.dedup_token)) {
+    throw new Error("dedup_token must be a non-empty string");
   }
 }
 
@@ -301,6 +325,17 @@ Deno.serve(async (request) => {
       return json({ waves: data ?? [] });
     }
 
+    if (request.method === "GET" && path === "survey-party-config") {
+      const { data, error } = await fromSchema("research.party_config")
+        .select("party_id, configuration_version, display_name, abbreviation, sort_order")
+        .eq("configuration_version", "P-1.0")
+        .eq("active", true)
+        .order("sort_order", { ascending: true })
+        .limit(20);
+      if (error) throw error;
+      return json({ parties: data ?? [] });
+    }
+
     if (request.method === "POST" && path === "survey-waves") {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       validateWave(body);
@@ -326,6 +361,12 @@ Deno.serve(async (request) => {
       if (!requireScope(profile, String(body.geography_level), String(body.geography_id))) {
         return json({ error: "Geography is outside the assigned scope" }, 403);
       }
+      const enumeratorId = String(body.enumerator_id || user.id);
+      const { error: enumeratorError } = await fromSchema("research.enumerator").upsert({
+        enumerator_id: enumeratorId,
+        active: true
+      }, { onConflict: "enumerator_id" });
+      if (enumeratorError) throw enumeratorError;
       const { data: wave, error: waveError } = await fromSchema("research.survey_wave")
         .select("status, legal_review_reference, terms_version, terms_accepted_at, terms_accepted_by")
         .eq("wave_id", body.wave_id)
@@ -344,7 +385,7 @@ Deno.serve(async (request) => {
       const responseRow = {
         ...body,
         response_id: body.response_id || crypto.randomUUID(),
-        enumerator_id: body.enumerator_id || user.id,
+        enumerator_id: enumeratorId,
         quality_flag: body.quality_flag || "pending"
       };
       const { error } = await fromSchema("research.survey_response_restricted").insert(responseRow);

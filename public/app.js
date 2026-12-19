@@ -3,6 +3,14 @@ import { callApi } from "./api.js";
 import { isRestrictedHeader, parseCsv, validateCsvHeaders } from "./csv-validation.js";
 import { normalizeImportRows } from "./import-normalization.js";
 import { enqueueResponse, listQueuedResponses, removeQueuedResponse } from "./offline-queue.js";
+import {
+  buildQuestionnaireResponses,
+  CONSENT_VERSION,
+  Q1_CLOSING_OPTIONS,
+  Q4_CLOSING_OPTIONS,
+  QUESTIONNAIRE_VERSION,
+  shuffleItems
+} from "./questionnaire.js";
 
 const TERMS_VERSION = "AP2029-T&C-v1";
 const TERMS_ACCEPTANCE_KEY = "ap2029_terms_acceptance";
@@ -44,6 +52,8 @@ const state = {
   csvData: null,
   profile: null,
   queuedResponses: [],
+  partyConfig: [],
+  partyOrder: [],
   termsAccepted: localStorage.getItem(TERMS_ACCEPTANCE_KEY) === TERMS_VERSION
 };
 
@@ -310,6 +320,80 @@ function electionsView() {
   <article class="panel note-panel"><span class="note-icon">${icon("shield")}</span><div><strong>Election-law and data-use review required</strong><p>Verify current legal permissions, source authority and retention rules before using election records for research or campaign activity.</p></div></article>`;
 }
 
+function questionnaireRadioGroup(name, options, required = true) {
+  return options.map(([code, label]) => `<label class="questionnaire-radio"><input type="radio" name="${name}" value="${escapeHtml(code)}" ${required ? "required" : ""}><span>${escapeHtml(label)}</span></label>`).join("");
+}
+
+function questionnaireFormHtml(waveOptions) {
+  const partyOptions = state.partyOrder.map((party) => [party.abbreviation, party.display_name]);
+  const q1Options = [...partyOptions, ...Q1_CLOSING_OPTIONS];
+  const q4Options = [...partyOptions, ...Q4_CLOSING_OPTIONS];
+  const q2Options = shuffleItems([
+    ["GOOD", "Good / బాగుంది"],
+    ["AVERAGE", "Average / పర్వాలేదు"],
+    ["BAD", "Bad / బాగాలేదు"],
+    ["CANT_SAY", "Can't say / చెప్పలేను"]
+  ]);
+  const q3Options = shuffleItems([
+    ["DRINKING_WATER", "Drinking water"],
+    ["ROADS", "Roads"],
+    ["IRRIGATION", "Irrigation"],
+    ["ELECTRICITY", "Electricity"],
+    ["JOBS", "Jobs"],
+    ["PENSIONS_WELFARE", "Pensions / welfare"],
+    ["HEALTH", "Health"],
+    ["EDUCATION", "Education"],
+    ["PRICES", "Prices"],
+    ["LAW_ORDER", "Law and order"],
+    ["OTHER", "Other"],
+    ["CANT_SAY", "Can't say"]
+  ]);
+  const q5Options = shuffleItems([
+    ["PARTY", "Party"],
+    ["LOCAL_CANDIDATE", "Local candidate"],
+    ["PARTY_LEADER_CM", "Party leader / CM face"],
+    ["GOVERNMENT_SCHEMES", "Government schemes"],
+    ["OTHER", "Other"],
+    ["CANT_SAY", "Can't say"]
+  ]);
+
+  return `<article class="panel survey-form-panel questionnaire-panel"><div class="panel-kicker">Q-1.0 QUESTIONNAIRE</div><h2>W0 pilot interview</h2><p class="form-description">Use only for the approved W0 pilot. Consent is required before any question.</p><form id="response-form" class="survey-form">
+    <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
+    <div class="form-row"><label>Geography level <span class="required">*</span><select name="geography_level" required><option value="">Select level</option><option value="state">State</option><option value="district">District</option><option value="constituency">Constituency</option><option value="mandal">Mandal</option></select></label><label>Geography ID <span class="required">*</span><input name="geography_id" required placeholder="e.g. Anantapur"></label></div>
+    <div class="form-row"><label>Consent language <span class="required">*</span><select name="consent_language" required><option value="">Select language</option><option value="English">English</option><option value="Telugu">Telugu</option></select></label><label>Language used <span class="required">*</span><select name="language_used" required><option value="">Select language</option><option value="English">English</option><option value="Telugu">Telugu</option></select></label></div>
+    <label>Organisation / sponsor name <span class="required">*</span><input name="organisation_name" required placeholder="Approved organisation or sponsor"></label>
+    <label>Sponsor disclosure statement <span class="required">*</span><textarea name="sponsor_disclosure" required placeholder="Read the approved sponsor statement"></textarea></label>
+    <label>Contact line <span class="required">*</span><input name="contact_line" required placeholder="Approved contact details"></label>
+    <label>Retention until <span class="required">*</span><input name="retention_until" type="date" value="2029-12-31" required></label>
+    <div class="consent-script"><strong>Consent script</strong><p>Hello, my name is [enumerator]. I am conducting a public-opinion survey for [organisation]. [Sponsor statement]. It takes about 3–4 minutes. Participation is voluntary. You may skip any question or stop at any time. We will not ask for or record your name, phone number, voter ID or home address. Answers are combined into overall statistics. We will keep the answers until the retention date and then delete them. Do you agree to take part?</p><p>నమస్కారం. నా పేరు [పేరు]. నేను [సంస్థ పేరు] తరఫున ప్రజాభిప్రాయ సర్వే చేస్తున్నాను. [ప్రాయోజకుడు వివరాలు.] ఇది సుమారు 3–4 నిమిషాలు పట్టుతుంది. పాల్గొనడం పూర్తిగా మీ ఇష్టం. ఏ ప్రశ్నకైనా సమాధానం ఇవ్వకపోవచ్చు, ఎప్పుడైనా ఆపేయవచ్చు. మీ పేరు, ఫోన్ నంబర్, ఓటర్ ఐడి, ఇంటి చిరునామా అడగము లేదా నమోదు చేయము. మీ సమాధానాలు మొత్తం గణాంకాలుగా మాత్రమే వాడతాం. మీరు పాల్గొనడానికి అంగీకరిస్తారా?</p></div>
+    <label class="consent-row"><input name="consent_recorded" type="checkbox" value="true" required><span>Respondent gave voluntary consent after hearing the approved script.</span></label>
+    <fieldset class="questionnaire-section"><legend>Screening</legend>
+      <div class="questionnaire-question"><strong>S1 — Are you 18 or older?</strong><span>మీ వయస్సు 18 సంవత్సరాలు లేదా అంతకంటే ఎక్కువా?</span><div class="questionnaire-options">${questionnaireRadioGroup("s1", [["yes", "Yes / అవును"], ["no", "No / కాదు"]])}</div></div>
+      <div class="questionnaire-question"><strong>S2 — Are you registered to vote in this constituency?</strong><span>మీరు ఈ నియోజకవర్గంలో ఓటరుగా నమోదై ఉన్నారా?</span><div class="questionnaire-options">${questionnaireRadioGroup("s2", [["yes", "Yes / అవును"], ["no", "No / కాదు"], ["unknown", "Don't know / తెలియదు"]])}</div></div>
+    </fieldset>
+    <div class="questionnaire-end" data-questionnaire-end hidden><strong>Interview ends</strong><p>The respondent does not meet the target population. Queue only the screening answers.</p></div>
+    <div data-questionnaire-core hidden>
+      <fieldset class="questionnaire-section"><legend>Core questions</legend>
+        <div class="questionnaire-question"><strong>Q1 — If the Assembly election were held today, which party would you vote for?</strong><span>ఈరోజే అసెంబ్లీ ఎన్నికలు జరిగితే, మీరు ఏ పార్టీకి ఓటు వేస్తారు?</span><div class="questionnaire-private">Respondent taps the answer privately. Enumerator looks away.</div><div class="questionnaire-options">${questionnaireRadioGroup("q1", q1Options)}</div></div>
+        <div class="questionnaire-question" data-q1b hidden><strong>Q1b — How firm is your choice?</strong><span>మీ నిర్ణయం ఎంత ఖచ్చితమైనది?</span><div class="questionnaire-options">${questionnaireRadioGroup("q1b", [["DEFINITE", "Definitely this one"], ["MAYBE", "Probably this one"], ["COULD_CHANGE", "Could change"], ["CANT_SAY", "Can't say"]])}</div></div>
+        <div class="questionnaire-question"><strong>Q2 — What is your opinion of the state government’s performance?</strong><span>రాష్ట్ర ప్రభుత్వ పనితీరు గురించి మీ అభిప్రాయం ఏమిటి?</span><div class="questionnaire-options">${questionnaireRadioGroup("q2", q2Options)}</div></div>
+        <div class="questionnaire-question"><strong>Q3 — What is the single most important problem in your village/ward?</strong><span>మీ గ్రామం/వార్డ్లో అత్యంత ముఖ్యమైన సమస్య ఏది?</span><div class="questionnaire-options">${questionnaireRadioGroup("q3", q3Options)}</div></div>
+        <div class="questionnaire-question"><strong>Q4 — Which party did you vote for in the 2024 Assembly election?</strong><span>2024 అసెంబ్లీ ఎన్నికల్లో మీరు ఏ పార్టీకి ఓటు వేశారు?</span><div class="questionnaire-private">Respondent taps the answer privately. Enumerator looks away.</div><div class="questionnaire-options">${questionnaireRadioGroup("q4", q4Options)}</div></div>
+        <div class="questionnaire-question"><strong>Q5 — What matters most when you vote?</strong><span>ఓటు వేసేటప్పుడు మీకు ఏది ఎక్కువ ముఖ్యం?</span><div class="questionnaire-options">${questionnaireRadioGroup("q5", q5Options)}</div></div>
+      </fieldset>
+      <fieldset class="questionnaire-section"><legend>Demographics — asked last</legend>
+        <div class="questionnaire-question"><strong>D1 — Age band</strong><div class="questionnaire-options">${questionnaireRadioGroup("d1", [["18-24", "18–24"], ["25-34", "25–34"], ["35-44", "35–44"], ["45-59", "45–59"], ["60+", "60+"]])}</div></div>
+        <div class="questionnaire-question"><strong>D2 — Gender</strong><div class="questionnaire-options">${questionnaireRadioGroup("d2", [["MALE", "Male / పురుషుడు"], ["FEMALE", "Female / స్త్రీ"], ["OTHER", "Other / ఇతరం"], ["PREFER_NOT_TO_SAY", "Prefer not to say / చెప్పను"]])}</div></div>
+        <div class="questionnaire-question"><strong>D3 — Rural / urban</strong><span>Interviewer records.</span><div class="questionnaire-options">${questionnaireRadioGroup("d3", [["RURAL", "Rural"], ["URBAN", "Urban"]])}</div></div>
+        <div class="questionnaire-question"><strong>D4 — Broad social category (optional)</strong><div class="questionnaire-options">${questionnaireRadioGroup("d4", [["SC", "SC"], ["ST", "ST"], ["BC", "BC"], ["OC", "OC"], ["MINORITY", "Minority"], ["PREFER_NOT_TO_SAY", "Prefer not to say"]], false)}</div></div>
+      </fieldset>
+      <div class="form-row"><label>Collection channel <span class="required">*</span><select name="collection_channel" required><option value="offline_app">Offline app</option><option value="web">Web</option><option value="phone">Phone</option></select></label><label>Duration (seconds)<input name="duration_seconds" type="number" min="0" step="1" placeholder="Optional"></label></div>
+      <label>GPS match <span class="required">*</span><select name="location_verified" required><option value="">Select result</option><option value="yes">Yes — within station area</option><option value="no">No / not verified</option></select></label>
+    </div>
+    <button class="button button-primary full-button" type="submit">${icon("plus")} Queue Q-1.0 response</button>
+  </form></article>`;
+}
+
 function surveysView() {
   const waveOptions = state.waves
     .filter((wave) => wave.status === "fieldwork" && wave.legal_review_reference)
@@ -336,14 +420,7 @@ function surveysView() {
   </form></article>
   ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Legal review</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${wave.legal_review_reference ? `<span class="tag tag-green">Reference provided</span>` : `<span class="tag tag-amber">Pending</span>`}</td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>No survey waves yet</h2><p>Create a reviewed wave to enable response capture and aggregate reporting.</p><button class="button button-primary" data-action="focus-wave">${icon("plus")} Create wave</button></article>`}
   <section class="survey-workflow-grid">
-    <article class="panel survey-form-panel"><div class="panel-kicker">ENUMERATOR CAPTURE</div><h2>Queue a restricted response</h2><p class="form-description">Store only the permitted response fields. The browser queue is used for offline synchronization.</p><form id="response-form" class="survey-form">
-      <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
-      <div class="form-row"><label>Geography level <span class="required">*</span><select name="geography_level" required><option value="">Select level</option><option value="state">State</option><option value="district">District</option><option value="constituency">Constituency</option><option value="mandal">Mandal</option></select></label><label>Geography ID <span class="required">*</span><input name="geography_id" required placeholder="e.g. AP-D-01"></label></div>
-      <div class="form-row"><label>Question code <span class="required">*</span><input name="question_code" required placeholder="Q01"></label><label>Response code <span class="required">*</span><input name="response_code" required placeholder="OPT_A"></label></div>
-      <div class="form-row"><label>Collection channel <span class="required">*</span><select name="collection_channel" required><option value="offline_app">Offline app</option><option value="web">Web</option><option value="phone">Phone</option></select></label><label>Duration (seconds)<input name="duration_seconds" type="number" min="0" step="1" placeholder="Optional"></label></div>
-      <label class="consent-row"><input name="consent_recorded" type="checkbox" value="true" required><span>Consent was recorded for this response.</span></label>
-      <button class="button button-primary full-button" type="submit">${icon("plus")} Queue response</button>
-    </form></article>
+    ${questionnaireFormHtml(waveOptions)}
     <article class="panel queue-panel"><div class="panel-heading"><div><div class="panel-kicker">OFFLINE QUEUE</div><h2>Pending responses</h2><p>Responses remain on this device until synchronized.</p></div><span class="tag tag-neutral">${state.queuedResponses.length} queued</span></div>${state.queuedResponses.length ? `<div class="table-scroll"><table><thead><tr><th>Question</th><th>Geography</th><th>Wave</th><th>Status</th></tr></thead><tbody>${queueRows}</tbody></table></div><button class="button button-secondary full-button" data-action="sync-queue">${icon("upload")} Synchronize queue</button>` : emptyInline("Queue is empty", "Queued responses will appear here.")}</article>
   </section>
   <section class="survey-workflow-grid">
@@ -440,6 +517,8 @@ function render() {
   topbarSection.textContent = viewNames[state.view];
   document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === state.view));
   updateAccountUi();
+  updateQuestionnaireEligibility();
+  updateQ1b();
   appContent.focus({ preventScroll: true });
 }
 
@@ -695,37 +774,48 @@ async function saveSurveyWave(form) {
   }
 }
 
-async function queueResponse(form) {
+function updateQuestionnaireEligibility() {
+  const form = document.querySelector("#response-form");
+  const core = form?.querySelector("[data-questionnaire-core]");
+  const end = form?.querySelector("[data-questionnaire-end]");
+  if (!form || !core || !end) return;
+  const eligible = form.elements.s1?.value === "yes" && form.elements.s2?.value === "yes";
+  core.hidden = !eligible;
+  end.hidden = eligible;
+  core.querySelectorAll("input, select, textarea").forEach((control) => {
+    control.disabled = !eligible;
+  });
+  if (eligible) updateQ1b();
+}
+
+function updateQ1b() {
+  const form = document.querySelector("#response-form");
+  const q1b = form?.querySelector("[data-q1b]");
+  if (!form || !q1b) return;
+  const selected = form.elements.q1?.value || "";
+  const isParty = state.partyConfig.some((party) => party.abbreviation === selected);
+  q1b.hidden = !isParty;
+  q1b.querySelectorAll("input").forEach((input) => {
+    input.disabled = !isParty;
+    input.required = isParty;
+  });
+}
+
+async function queueQuestionnaire(form) {
   if (!state.profile || !["enumerator", "platform_admin"].includes(state.profile.role)) {
     toast("Sign in with an enumerator or platform_admin role to capture responses.", true);
     openAuth();
     return;
   }
-  const values = Object.fromEntries(new FormData(form));
-  const response = {
-    response_id: crypto.randomUUID(),
-    wave_id: values.wave_id,
-    geography_level: values.geography_level,
-    geography_id: values.geography_id.trim(),
-    question_code: values.question_code.trim(),
-    response_code: values.response_code.trim(),
-    collection_channel: values.collection_channel,
-    consent_recorded: values.consent_recorded === "true",
-    collected_at: new Date().toISOString(),
-    retention_until: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    enumerator_id: state.profile.user_id,
-    duration_seconds: values.duration_seconds ? Number(values.duration_seconds) : undefined
-  };
-  if (!response.wave_id || !response.geography_id || !response.question_code || !response.response_code || !response.consent_recorded) {
-    toast("Complete all required response fields and consent.", true);
-    return;
-  }
   try {
-    await enqueueResponse(response);
+    const responses = await buildQuestionnaireResponses(form, state.profile, state.partyConfig);
+    for (const response of responses) {
+      await enqueueResponse(response);
+    }
     await loadQueuedResponses();
     form.reset();
     render();
-    toast("Restricted response queued on this device.");
+    toast(`${responses.length} questionnaire response${responses.length === 1 ? "" : "s"} queued on this device.`);
   } catch (error) {
     toast(error.message || "Could not queue response.", true);
   }
@@ -804,16 +894,19 @@ function openAuth() {
 }
 
 async function loadProductionData() {
-  const [sourcesResponse, wavesResponse, aggregatesResponse, electionsResponse] = await Promise.all([
+  const [sourcesResponse, wavesResponse, aggregatesResponse, electionsResponse, partyConfigResponse] = await Promise.all([
     callApi("sources"),
     callApi("survey-waves"),
     callApi("survey-aggregates"),
-    callApi("election-results")
+    callApi("election-results"),
+    callApi("survey-party-config")
   ]);
   state.sources = sourcesResponse.sources || [];
   state.waves = wavesResponse.waves || [];
   state.aggregates = aggregatesResponse.aggregates || [];
   state.electionRecords = electionsResponse.records || [];
+  state.partyConfig = partyConfigResponse.parties || [];
+  state.partyOrder = shuffleItems(state.partyConfig);
   await loadQueuedResponses();
 }
 
@@ -907,6 +1000,8 @@ async function signOut() {
   state.waves = [];
   state.electionRecords = [];
   state.aggregates = [];
+  state.partyConfig = [];
+  state.partyOrder = [];
   state.geojson = null;
   state.geojsonPersisted = false;
   state.boundaryLoaded = false;
@@ -962,6 +1057,8 @@ document.addEventListener("change", (event) => {
   if (event.target.id === "election-year" || event.target.id === "election-type") {
     applyElectionFilters();
   }
+  if (event.target.name === "s1" || event.target.name === "s2") updateQuestionnaireEligibility();
+  if (event.target.name === "q1") updateQ1b();
 });
 
 document.addEventListener("submit", (event) => {
@@ -979,7 +1076,7 @@ document.addEventListener("submit", (event) => {
   }
   if (event.target.id === "response-form") {
     event.preventDefault();
-    queueResponse(event.target);
+    queueQuestionnaire(event.target);
   }
   if (event.target.id === "aggregate-form") {
     event.preventDefault();

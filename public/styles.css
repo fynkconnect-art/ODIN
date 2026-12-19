@@ -256,6 +256,24 @@ td strong { color: #37473e; font-size: 9px; font-weight: 600; }
 .survey-form .consent-row { display: flex; align-items: center; gap: 7px; margin-top: 13px; }
 .survey-form .consent-row input { width: 14px; min-height: 14px; height: 14px; accent-color: var(--green); }
 .survey-form .consent-row span { color: #66746b; font-size: 8px; font-weight: 500; }
+.questionnaire-panel { margin-bottom: 15px; }
+.questionnaire-section { display: grid; gap: 10px; margin-top: 16px; padding: 14px; border: 1px solid #e2e9e4; border-radius: 10px; background: #fbfcfb; }
+.questionnaire-section legend { padding: 0 6px; color: #3f5f48; font: 700 10px "Manrope", sans-serif; }
+.questionnaire-question { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #edf1ee; }
+.questionnaire-question:last-child { border-bottom: 0; }
+.questionnaire-question strong { color: #34473b; font-size: 9px; }
+.questionnaire-question > span { color: #7f8c84; font-size: 8px; line-height: 1.5; }
+.questionnaire-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.questionnaire-radio { display: flex !important; grid-template-columns: none !important; align-items: center; gap: 7px !important; margin-top: 0 !important; padding: 8px; border: 1px solid #e3eae5; border-radius: 8px; background: #fff; }
+.questionnaire-radio input { width: 14px; min-height: 14px; height: 14px; accent-color: var(--green); }
+.questionnaire-radio span { color: #66746b; font-size: 8px; font-weight: 500; }
+.questionnaire-private { padding: 7px 9px; border-radius: 7px; background: #fff7df; color: #85692e; font-size: 8px; line-height: 1.5; }
+.consent-script { margin-top: 12px; padding: 12px; border: 1px solid #e7d7c7; border-radius: 9px; background: #fffaf5; color: #6f6258; font-size: 8px; line-height: 1.65; }
+.consent-script strong { display: block; margin-bottom: 5px; color: #805346; font-size: 9px; }
+.consent-script p { margin: 6px 0 0; }
+.questionnaire-end { margin-top: 12px; padding: 12px; border: 1px solid #ead9c9; border-radius: 9px; background: #fffaf5; }
+.questionnaire-end strong { color: #805346; font-size: 9px; }
+.questionnaire-end p { margin: 4px 0 0; color: #94796f; font-size: 8px; }
 .queue-panel .full-button, .survey-form-panel .full-button, .aggregate-panel .full-button { margin-top: 14px; }
 .queue-panel .empty-inline, .aggregate-panel .empty-inline { margin-top: 12px; }
 .queue-panel .table-scroll, .aggregate-panel .table-scroll { margin-top: 12px; }
