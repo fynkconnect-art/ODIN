@@ -140,6 +140,9 @@ function validateWave(body: Record<string, unknown>) {
   if (!["planned", "fieldwork", "closed", "analysed", "withdrawn"].includes(String(body.status))) {
     throw new Error("status is invalid");
   }
+  if (body.status === "fieldwork" && !requireNonEmpty(body.legal_review_reference)) {
+    throw new Error("legal_review_reference is required before fieldwork");
+  }
 }
 
 function validateResponse(body: Record<string, unknown>) {
@@ -311,6 +314,14 @@ Deno.serve(async (request) => {
       }
       if (!requireScope(profile, String(body.geography_level), String(body.geography_id))) {
         return json({ error: "Geography is outside the assigned scope" }, 403);
+      }
+      const { data: wave, error: waveError } = await fromSchema("research.survey_wave")
+        .select("status, legal_review_reference")
+        .eq("wave_id", body.wave_id)
+        .maybeSingle();
+      if (waveError) throw waveError;
+      if (!wave || wave.status !== "fieldwork" || !wave.legal_review_reference) {
+        return json({ error: "Survey wave is not approved for fieldwork" }, 403);
       }
       const responseRow = {
         ...body,

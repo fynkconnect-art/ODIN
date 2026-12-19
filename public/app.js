@@ -306,7 +306,10 @@ function electionsView() {
 }
 
 function surveysView() {
-  const waveOptions = state.waves.map((wave) => `<option value="${escapeHtml(wave.wave_id)}">${escapeHtml(wave.wave_name)} (${escapeHtml(wave.wave_id)})</option>`).join("");
+  const waveOptions = state.waves
+    .filter((wave) => wave.status === "fieldwork" && wave.legal_review_reference)
+    .map((wave) => `<option value="${escapeHtml(wave.wave_id)}">${escapeHtml(wave.wave_name)} (${escapeHtml(wave.wave_id)})</option>`)
+    .join("");
   const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
   const queueRows = state.queuedResponses.map((response) => `<tr><td><strong>${escapeHtml(response.question_code)}</strong><span class="cell-sub">${escapeHtml(response.response_code)}</span></td><td>${escapeHtml(response.geography_level)} · ${escapeHtml(response.geography_id)}</td><td>${escapeHtml(response.wave_id)}</td><td><span class="tag tag-amber">Queued</span></td></tr>`).join("");
   const aggregateRows = state.aggregates.map((aggregate) => `<tr><td><strong>${escapeHtml(aggregate.question_code)}</strong><span class="cell-sub">${escapeHtml(aggregate.response_code)}</span></td><td>${escapeHtml(aggregate.geography_level)} · ${escapeHtml(aggregate.geography_id)}</td><td>${escapeHtml(aggregate.unweighted_count)}</td><td>${aggregate.suppressed ? '<span class="tag tag-red">Suppressed</span>' : '<span class="tag tag-green">Published</span>'}</td></tr>`).join("");
@@ -323,9 +326,10 @@ function surveysView() {
     <label>Sampling design <span class="required">*</span><textarea name="sampling_design" required></textarea></label>
     <div class="form-row"><label>Questionnaire version <span class="required">*</span><input name="questionnaire_version" required></label><label>Consent version <span class="required">*</span><input name="consent_version" required></label></div>
     <label>Status <span class="required">*</span><select name="status" required><option value="planned">Planned</option><option value="fieldwork">Fieldwork</option><option value="closed">Closed</option><option value="analysed">Analysed</option><option value="withdrawn">Withdrawn</option></select></label>
+    <label>Legal review reference<input name="legal_review_reference" placeholder="Required before fieldwork"></label>
     <button class="button button-primary full-button" type="submit">${icon("plus")} Save survey wave</button>
   </form></article>
-  ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>No survey waves yet</h2><p>Create a reviewed wave to enable response capture and aggregate reporting.</p><button class="button button-primary" data-action="focus-wave">${icon("plus")} Create wave</button></article>`}
+  ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Legal review</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${wave.legal_review_reference ? `<span class="tag tag-green">Reference provided</span>` : `<span class="tag tag-amber">Pending</span>`}</td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>No survey waves yet</h2><p>Create a reviewed wave to enable response capture and aggregate reporting.</p><button class="button button-primary" data-action="focus-wave">${icon("plus")} Create wave</button></article>`}
   <section class="survey-workflow-grid">
     <article class="panel survey-form-panel"><div class="panel-kicker">ENUMERATOR CAPTURE</div><h2>Queue a restricted response</h2><p class="form-description">Store only the permitted response fields. The browser queue is used for offline synchronization.</p><form id="response-form" class="survey-form">
       <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
@@ -640,7 +644,8 @@ async function saveSurveyWave(form) {
     sampling_design: String(values.sampling_design).trim(),
     questionnaire_version: String(values.questionnaire_version).trim(),
     consent_version: String(values.consent_version).trim(),
-    status: values.status
+    status: values.status,
+    legal_review_reference: String(values.legal_review_reference || "").trim() || null
   };
   try {
     await callApi("survey-waves", { method: "POST", body: wave });
