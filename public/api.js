@@ -1,4 +1,4 @@
-import { getFunctionUrl, supabase } from "./supabase-client.js";
+import { getFunctionUrl, supabase, supabasePublishableKey } from "./supabase-client.js";
 
 export async function callApi(path, options = {}) {
   if (!supabase) throw new Error("Supabase is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env.");
@@ -11,6 +11,7 @@ export async function callApi(path, options = {}) {
     method: options.method || "GET",
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      apikey: supabasePublishableKey,
       "Content-Type": "application/json",
       ...options.headers
     },
@@ -31,6 +32,7 @@ export async function callBoundaryApi(rows) {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      apikey: supabasePublishableKey,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({ rows })
