@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7f4">
+    <meta name="description" content="Andhra Pradesh statewide geography and public-opinion research workspace.">
+    <title>AP 2029 | Statewide Intelligence Platform</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="/" aria-label="AP 2029 home">
+          <span class="brand-mark">AP</span>
+          <span class="brand-copy"><strong>AP 2029</strong><small>STATEWIDE PLATFORM</small></span>
+        </a>
+        <div class="workspace-label">WORKSPACE</div>
+        <nav class="primary-nav" aria-label="Primary">
+          <button class="nav-link active" data-view="overview"><span class="nav-icon">◫</span><span>Overview</span></button>
+          <button class="nav-link" data-view="geography"><span class="nav-icon">⌖</span><span>Map &amp; geography</span></button>
+          <button class="nav-link" data-view="elections"><span class="nav-icon">▤</span><span>Election records</span></button>
+          <button class="nav-link" data-view="surveys"><span class="nav-icon">◎</span><span>Survey waves</span></button>
+          <button class="nav-link" data-view="sources"><span class="nav-icon">◈</span><span>Source register</span></button>
+          <button class="nav-link" data-view="imports"><span class="nav-icon">⇧</span><span>Data imports</span></button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="sidebar-divider"></div>
+          <button class="nav-link" data-view="safeguards"><span class="nav-icon">◇</span><span>Privacy &amp; safeguards</span></button>
+          <div class="profile-card">
+            <span class="avatar">AP</span>
+            <span><strong>Local workspace</strong><small>No account connected</small></span>
+            <span class="status-dot" title="Local only"></span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-shell">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation">☰</button>
+          <div class="topbar-breadcrumb"><span>Andhra Pradesh</span><span class="crumb-divider">/</span><strong id="topbar-section">Overview</strong></div>
+          <div class="topbar-actions">
+            <span class="prototype-pill"><span></span> Local prototype</span>
+            <button class="auth-button" id="auth-button">Sign in</button>
+            <button class="language-button" id="language-toggle" title="Switch interface language">EN <span>⌄</span></button>
+            <button class="help-button" data-view="safeguards" aria-label="Privacy and safeguards">?</button>
+          </div>
+        </header>
+
+        <div class="content" id="app-content" tabindex="-1"></div>
+
+        <footer class="footer">
+          <span>AP 2029 <span class="footer-dot">·</span> Statewide research workspace</span>
+          <span>Prototype build <span class="footer-dot">·</span> No official datasets loaded</span>
+        </footer>
+      </main>
+    </div>
+
+    <input id="geojson-input" class="visually-hidden" type="file" accept=".geojson,.json,application/geo+json,application/json">
+    <input id="csv-input" class="visually-hidden" type="file" accept=".csv,text/csv">
+    <dialog class="app-dialog auth-dialog" id="auth-dialog">
+      <form id="auth-form">
+        <div class="dialog-heading"><div><div class="panel-kicker">PRODUCTION ACCESS</div><h2>Sign in to AP 2029</h2></div><button type="button" class="dialog-close" data-action="close-auth" aria-label="Close">×</button></div>
+        <p class="dialog-intro">Use an approved account. Platform roles and geography scopes are assigned by an administrator.</p>
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <label id="mfa-field" hidden>MFA code<input name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"></label>
+        <div class="auth-error" id="auth-error" hidden></div>
+        <div class="dialog-actions">
+          <button type="button" class="button button-secondary" id="auth-signup">Create account</button>
+          <button type="submit" class="button button-primary" id="auth-submit">Sign in</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,810 @@
+import { isSupabaseConfigured, supabase } from "./supabase-client.js";
+import { callApi } from "./api.js";
+import { isRestrictedHeader, parseCsv, validateCsvHeaders } from "./csv-validation.js";
+import { normalizeImportRows } from "./import-normalization.js";
+import { enqueueResponse, listQueuedResponses, removeQueuedResponse } from "./offline-queue.js";
+
+const appContent = document.querySelector("#app-content");
+const topbarSection = document.querySelector("#topbar-section");
+const authButton = document.querySelector("#auth-button");
+const authDialog = document.querySelector("#auth-dialog");
+const authForm = document.querySelector("#auth-form");
+const authError = document.querySelector("#auth-error");
+const authSubmit = document.querySelector("#auth-submit");
+const authSignup = document.querySelector("#auth-signup");
+const sidebar = document.querySelector("#sidebar");
+const toastRegion = document.querySelector("#toast-region");
+const geoInput = document.querySelector("#geojson-input");
+const csvInput = document.querySelector("#csv-input");
+
+const state = {
+  view: "overview",
+  language: "EN",
+  geojson: null,
+  selectedFeature: null,
+  selectedIndex: null,
+  sources: [],
+  waves: [],
+  electionRecords: [],
+  electionRecords: [],
+  aggregates: [],
+  importLog: [],
+  csvData: null,
+  profile: null,
+  queuedResponses: []
+};
+
+const viewNames = {
+  overview: "Overview",
+  geography: "Map & geography",
+  elections: "Election records",
+  surveys: "Survey waves",
+  sources: "Source register",
+  imports: "Data imports",
+  safeguards: "Privacy & safeguards"
+};
+
+const iconPaths = {
+  map: '<path d="M3 5.5 8 3l8 2.5 5-2.5v15l-5 2.5-8-2.5-5 2.5z"/><path d="M8 3v15M16 5.5v15"/>',
+  upload: '<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M5 14v5h14v-5"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>',
+  source: '<path d="M6 3h9l3 3v15H6z"/><path d="M15 3v4h4M9 11h6M9 15h6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>',
+  shield: '<path d="M12 2 4 5v6c0 5 3.4 9 8 11 4.6-2 8-6 8-11V5z"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  poll: '<path d="M5 20V10M12 20V4M19 20v-7"/><path d="M3 20h18"/>',
+  eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  file: '<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 12h6M9 16h6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+};
+
+function icon(name, className = "icon") {
+  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || iconPaths.info}</svg>`;
+}
+
+async function addElectionResult(form) {
+  const values = Object.fromEntries(new FormData(form));
+  if (!state.profile || !isSupabaseConfigured) {
+    toast("Sign in with a production role to add election records.", true);
+    openAuth();
+    return;
+  }
+  const result = {
+    election_year: Number(values.election_year),
+    election_type: values.election_type,
+    constituency_id: values.constituency_id.trim(),
+    candidate_id: values.candidate_id?.trim() || undefined,
+    party_id: values.party_id?.trim() || undefined,
+    votes: Number(values.votes),
+    valid_votes: values.valid_votes ? Number(values.valid_votes) : undefined,
+    electors: values.electors ? Number(values.electors) : undefined,
+    votes_polled: values.votes_polled ? Number(values.votes_polled) : undefined,
+    source_id: values.source_id
+  };
+  try {
+    await callApi("imports/election-results", { method: "POST", body: { rows: [result] } });
+    state.electionRecords.unshift(result);
+    addLog(`${result.election_year} ${result.election_type}`, "Election", `${result.constituency_id} · ${result.votes} votes`);
+    form.reset();
+    render();
+    toast("Election result added.");
+  } catch (error) {
+    toast(error.message || "Could not add election result.", true);
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  }[character]));
+}
+
+function toast(message, isError = false) {
+  const element = document.createElement("div");
+  element.className = `toast${isError ? " toast-error" : ""}`;
+  element.textContent = message;
+  toastRegion.append(element);
+  setTimeout(() => element.remove(), 4200);
+}
+
+function pageHeading(kicker, title, description, action = "") {
+  return `<section class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><p>${description}</p></div>${action ? `<div class="heading-action">${action}</div>` : ""}</section>`;
+}
+
+function prototypeNotice() {
+  return `<div class="prototype-notice"><span class="notice-symbol">i</span><div><strong>Local prototype — no official records are loaded</strong><p>Files and entries remain in this browser session. Production access requires authentication and a role assignment.</p></div><button class="notice-link" data-view="safeguards">Review safeguards ${icon("arrow")}</button></div>`;
+}
+
+function metricCard(label, value, sub, foot, iconName, color = "green") {
+  return `<article class="metric-card"><div class="metric-top"><span>${label}</span><span class="metric-icon ${color}">${icon(iconName)}</span></div><div class="metric-value">${value}</div><div class="metric-sub">${sub}</div><div class="metric-foot"><span>${foot}</span><span class="tag tag-neutral">Local</span></div></article>`;
+}
+
+function emptyInline(title, description, action = "") {
+  return `<div class="empty-inline"><span class="empty-icon">${icon("database")}</span><div><strong>${title}</strong><p>${description}</p></div>${action}</div>`;
+}
+
+function overviewView() {
+  const sourceCount = state.sources.length;
+  const featureCount = state.geojson?.features?.length || 0;
+  const importCount = state.importLog.length;
+  const queueCount = state.queuedResponses.length;
+  return `${pageHeading("STATEWIDE WORKSPACE", "Statewide intelligence overview", "A privacy-first workspace for geography, election records, public-opinion research and source provenance.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import boundaries</button>`)}
+  ${prototypeNotice()}
+  <section class="metric-grid">
+    ${metricCard("BOUNDARY FEATURES", featureCount, "Geometry loaded into this browser session.", "GeoJSON preview", "map", "green")}
+    ${metricCard("SOURCE RECORDS", sourceCount, "Source register entries in this session.", "Provenance", "source", "blue")}
+    ${metricCard("SURVEY WAVES", state.waves.length, "Fieldwork plans created locally.", "Research", "poll", "lilac")}
+    ${metricCard("IMPORTS", importCount, `${queueCount} offline response${queueCount === 1 ? "" : "s"} queued.`, "Validation log", "upload", "amber")}
+  </section>
+  <section class="dashboard-grid">
+    <article class="panel map-panel">
+      <div class="panel-heading"><div><div class="panel-kicker">GEOGRAPHY</div><h2>Boundary preview</h2><p>Preview a local GeoJSON file without uploading it.</p></div><button class="text-button" data-view="geography">Open map ${icon("arrow")}</button></div>
+      ${state.geojson ? mapCanvas(state.geojson, true) : `<div class="map-canvas map-empty"><div class="map-grid-pattern"></div><div class="map-empty-content"><span class="map-empty-icon">${icon("map")}</span><strong>No boundary file loaded</strong><span>Load a GeoJSON file to inspect polygons and feature properties.</span><button class="button button-primary button-small" data-action="open-geo">${icon("upload")} Choose GeoJSON</button></div><div class="map-scale"><span></span>Local preview</div></div>`}
+      <div class="map-legend"><span><i class="legend-dot"></i> Loaded geometry</span><span class="map-footnote">Browser memory only</span></div>
+    </article>
+    <article class="panel readiness-panel">
+      <div class="panel-heading"><div><div class="panel-kicker">READINESS</div><h2>Workspace checks</h2><p>What is available in this prototype.</p></div></div>
+      <div class="readiness-list">
+        ${readinessRow("Local geometry preview", "GeoJSON polygons and feature properties", Boolean(state.geojson))}
+        ${readinessRow("Source register", "Provenance and publication details", sourceCount > 0)}
+        ${readinessRow("Survey planning", "Wave metadata and safeguards", state.waves.length > 0)}
+        ${readinessRow("Production API", "Authenticated Supabase connection", isSupabaseConfigured)}
+      </div>
+      <button class="text-button readiness-link" data-view="safeguards">Review production requirements ${icon("arrow")}</button>
+    </article>
+  </section>
+  <article class="panel lower-panel"><div class="panel-heading"><div><div class="panel-kicker">RECENT ACTIVITY</div><h2>Session activity</h2></div><span class="tag tag-muted">This session</span></div>${state.importLog.length ? `<div class="activity-list">${state.importLog.slice(-4).reverse().map((entry) => `<div class="activity-item"><span class="activity-bullet"></span><span><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.detail)}</small></span><span class="activity-time">${escapeHtml(entry.time)}</span></div>`).join("")}</div>` : emptyInline("No activity yet", "Imports and source entries will appear here.")}</article>`;
+}
+
+function readinessRow(title, description, ready) {
+  return `<div class="readiness-row"><span class="readiness-status ${ready ? "ready" : ""}">${ready ? icon("check") : "–"}</span><span><strong>${title}</strong><small>${description}</small></span><span class="readiness-state">${ready ? "Ready" : "Pending"}</span></div>`;
+}
+
+function geometryToPath(geometry, bounds) {
+  const project = ([lon, lat]) => {
+    const x = ((lon - bounds.minX) / (bounds.maxX - bounds.minX || 1)) * 930 + 35;
+    const y = 615 - ((lat - bounds.minY) / (bounds.maxY - bounds.minY || 1)) * 570;
+    return [x, y];
+  };
+  const ring = (points) => points.map((point, index) => {
+    const [x, y] = project(point);
+    return `${index ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`;
+  }).join(" ") + " Z";
+  if (geometry.type === "Polygon") return geometry.coordinates.map(ring).join(" ");
+  if (geometry.type === "MultiPolygon") return geometry.coordinates.flatMap((polygon) => polygon.map(ring)).join(" ");
+  return "";
+}
+
+function geometryBounds(geojson) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const visit = (coordinate) => {
+    if (typeof coordinate[0] === "number") {
+      minX = Math.min(minX, coordinate[0]); maxX = Math.max(maxX, coordinate[0]);
+      minY = Math.min(minY, coordinate[1]); maxY = Math.max(maxY, coordinate[1]);
+    } else coordinate.forEach(visit);
+  };
+  (geojson.features || []).forEach((feature) => feature.geometry && visit(feature.geometry.coordinates));
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+  return { minX, minY, maxX, maxY };
+}
+
+function mapCanvas(geojson, compact = false) {
+  const bounds = geometryBounds(geojson);
+  const features = (geojson.features || []).slice(0, compact ? 80 : 400);
+  const shapes = features.map((feature, index) => {
+    const path = geometryToPath(feature.geometry, bounds);
+    const selected = state.selectedIndex === index ? " selected" : "";
+    return path ? `<path class="boundary-shape${selected}" data-feature-index="${index}" d="${path}" tabindex="0" role="button" aria-label="Feature ${index + 1}"></path>` : "";
+  }).join("");
+  return `<div class="map-canvas map-loaded"><svg class="boundary-svg" viewBox="0 0 1000 650" preserveAspectRatio="xMidYMid meet" aria-label="GeoJSON boundary preview">${shapes}</svg><div class="map-overlay"><strong>${features.length} features</strong><span>Local GeoJSON preview</span></div></div>`;
+}
+
+function geographyView() {
+  const hasMap = Boolean(state.geojson);
+  const detail = state.selectedIndex !== null && state.geojson?.features?.[state.selectedIndex]
+    ? featureDetail(state.geojson.features[state.selectedIndex])
+    : `<div class="details-empty"><span class="empty-icon">${icon("eye")}</span><strong>Select a feature</strong><p>Choose a polygon to inspect its non-sensitive properties.</p></div>`;
+  return `${pageHeading("GEOGRAPHY", "Map & geography", "Preview boundary geometry and inspect feature properties entirely in your browser.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import GeoJSON</button>`)}
+  <div class="map-toolbar panel"><div class="scope-select"><label>Geography level</label><select id="geography-level"><option>State</option><option>District</option><option>Constituency</option><option>Mandal</option></select></div><div class="scope-search"><label>Search feature properties</label><input id="feature-search" placeholder="Search names or properties"></div><button class="button button-secondary" data-action="open-geo">${icon("map")} Load boundary file</button></div>
+  <section class="geography-layout"><article class="panel large-map-panel"><div class="panel-heading"><div><div class="panel-kicker">BOUNDARY PREVIEW</div><h2>${hasMap ? "Loaded geometry" : "No geometry loaded"}</h2><p>${hasMap ? "Select a polygon to inspect properties." : "GeoJSON files stay in browser memory."}</p></div><span class="tag tag-neutral">${hasMap ? `${state.geojson.features.length} features` : "Empty"}</span></div>${hasMap ? mapCanvas(state.geojson) : `<div class="map-canvas map-empty"><div class="map-grid-pattern"></div><div class="map-empty-content"><span class="map-empty-icon">${icon("map")}</span><strong>Import a boundary file</strong><span>Supported: GeoJSON and JSON FeatureCollections.</span><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose file</button></div></div>`}</article>
+  <aside class="panel geography-side"><div class="panel-heading"><div><div class="panel-kicker">FEATURE DETAIL</div><h2>Properties</h2></div></div>${detail}<div class="side-divider"></div><div class="panel-kicker">LAYERS</div><div class="layer-row"><span><input type="checkbox" checked disabled> Boundary geometry</span><span class="tag tag-green">Active</span></div><p class="side-caption">Personal coordinates and direct identifiers are excluded from detail panels.</p></aside></section>
+  ${hasMap ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">FEATURE TABLE</div><h2>Loaded features</h2></div><span class="table-caption">${state.geojson.features.length} records</span></div>${featureTable(state.geojson.features)}</article>` : ""}`;
+}
+
+function featureDetail(feature) {
+  const properties = feature.properties || {};
+  const entries = Object.entries(properties).filter(([key]) => {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    return !isRestrictedHeader(normalized);
+  });
+
+  return `<div class="feature-detail"><span class="detail-chip">${escapeHtml(feature.geometry?.type || "Geometry")}</span><h3>${escapeHtml(featureLabel(properties, state.selectedIndex))}</h3><dl>${entries.slice(0, 12).map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(typeof value === "object" ? JSON.stringify(value) : value)}</dd></div>`).join("") || "<div><dt>Properties</dt><dd>No safe properties</dd></div>"}</dl></div>`;
+}
+
+function featureTable(features) {
+  const rows = features.slice(0, 100).map((feature, index) => {
+    const properties = feature.properties || {};
+    const name = featureLabel(properties, index);
+    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${escapeHtml(feature.geometry?.type || "—")}</td><td>${Object.keys(properties).length}</td><td><button class="table-link" data-feature-index="${index}">Inspect</button></td></tr>`;
+  }).join("");
+  return `<div class="table-scroll"><table><thead><tr><th>Name</th><th>Geometry</th><th>Properties</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function featureLabel(properties, index) {
+  const safeCodes = ["official_code", "admin_code", "district_code", "constituency_code", "mandal_code", "geography_id"];
+  const code = safeCodes.find((key) => properties[key] !== undefined && properties[key] !== "");
+  return code ? properties[code] : `Feature ${index + 1}`;
+}
+
+function electionsView() {
+  const records = state.electionRecords;
+  const years = [...new Set(records.map((record) => record.election_year))].sort((a, b) => b - a);
+  const types = [...new Set(records.map((record) => record.election_type))].sort();
+  const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
+  const rows = records.map((record) => `<tr class="election-record-row" data-year="${escapeHtml(record.election_year)}" data-type="${escapeHtml(record.election_type)}"><td><strong>${escapeHtml(record.election_year)} · ${escapeHtml(record.election_type)}</strong><span class="cell-sub">${escapeHtml(record.source_id)}</span></td><td>${escapeHtml(record.constituency_name || record.constituency_id)}</td><td>${escapeHtml(record.candidate_name || record.candidate_id || "—")}</td><td>${escapeHtml(record.party_name || record.party_id || "—")}</td><td>${escapeHtml(record.votes)}</td><td><span class="tag tag-green">Source linked</span></td></tr>`).join("");
+  return `${pageHeading("ELECTIONS", "Election records", "Review official, source-linked election results with year, type and constituency filters.", `<button class="button button-secondary" data-view="imports">${icon("upload")} Import data</button>`)}
+  ${prototypeNotice()}
+  <section class="election-toolbar panel">
+    <div class="scope-select"><label>Election year</label><select id="election-year"><option value="">All years</option>${years.map((year) => `<option>${year}</option>`).join("")}</select></div>
+    <div class="scope-select"><label>Election type</label><select id="election-type"><option value="">All types</option>${types.map((type) => `<option>${escapeHtml(type)}</option>`).join("")}</select></div>
+    <div class="scope-search"><label>Constituency ID or name</label><input id="election-search" placeholder="Search records"></div>
+    <button class="button button-secondary" data-action="clear-election-filters">Clear filters</button>
+  </section>
+  ${records.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">OFFICIAL RECORDS</div><h2>Election result rows</h2><p>Source-linked records loaded from the production API.</p></div><span class="tag tag-neutral">${records.length} rows</span></div><div class="table-scroll"><table><thead><tr><th>Election</th><th>Constituency</th><th>Candidate</th><th>Party</th><th>Votes</th><th>Provenance</th></tr></thead><tbody>${rows}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO OFFICIAL DATA</div><h2>Election records are intentionally empty</h2><p>Sign in with an assigned role to load reviewed, source-linked election records.</p><button class="button button-secondary" data-action="open-auth">${icon("lock")} Sign in</button></article>`}
+  <section class="election-import-grid">
+    <article class="panel election-form-panel"><div class="panel-kicker">SOURCE-LINKED ENTRY</div><h2>Add an election result</h2><p class="form-description">Use reviewed official values. The API validates the result before writing it.</p><form id="election-form">
+      <div class="form-row"><label>Election year <span class="required">*</span><input name="election_year" type="number" min="1900" max="2100" required></label><label>Election type <span class="required">*</span><select name="election_type" required><option value="">Select type</option><option value="assembly">Assembly</option><option value="lok_sabha">Lok Sabha</option></select></label></div>
+      <label>Constituency ID <span class="required">*</span><input name="constituency_id" required placeholder="e.g. AP-AC-01"></label>
+      <div class="form-row"><label>Candidate ID<input name="candidate_id" placeholder="Optional"></label><label>Party ID<input name="party_id" placeholder="Optional"></label></div>
+      <div class="form-row"><label>Votes <span class="required">*</span><input name="votes" type="number" min="0" step="1" required></label><label>Valid votes<input name="valid_votes" type="number" min="0" step="1"></label></div>
+      <div class="form-row"><label>Electors<input name="electors" type="number" min="0" step="1"></label><label>Votes polled<input name="votes_polled" type="number" min="0" step="1"></label></div>
+      <label>Source <span class="required">*</span><select name="source_id" required ${sourceOptions ? "" : "disabled"}><option value="">Select source</option>${sourceOptions}</select></label>
+      <button class="button button-primary full-button" type="submit">${icon("plus")} Add election result</button>
+    </form></article>
+    <article class="panel election-guidance"><div class="panel-kicker">REQUIRED REVIEW</div><h2>Before publishing</h2><ul><li>Verify constituency and election-year identifiers.</li><li>Confirm votes, valid votes and electors are consistent.</li><li>Use a registered source and preserve the official publication reference.</li><li>Keep booth-level records restricted to approved scopes.</li></ul></article>
+  </section>
+  <article class="panel note-panel"><span class="note-icon">${icon("shield")}</span><div><strong>Election-law and data-use review required</strong><p>Verify current legal permissions, source authority and retention rules before using election records for research or campaign activity.</p></div></article>`;
+}
+
+function surveysView() {
+  const waveOptions = state.waves.map((wave) => `<option value="${escapeHtml(wave.wave_id)}">${escapeHtml(wave.wave_name)} (${escapeHtml(wave.wave_id)})</option>`).join("");
+  const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
+  const queueRows = state.queuedResponses.map((response) => `<tr><td><strong>${escapeHtml(response.question_code)}</strong><span class="cell-sub">${escapeHtml(response.response_code)}</span></td><td>${escapeHtml(response.geography_level)} · ${escapeHtml(response.geography_id)}</td><td>${escapeHtml(response.wave_id)}</td><td><span class="tag tag-amber">Queued</span></td></tr>`).join("");
+  const aggregateRows = state.aggregates.map((aggregate) => `<tr><td><strong>${escapeHtml(aggregate.question_code)}</strong><span class="cell-sub">${escapeHtml(aggregate.response_code)}</span></td><td>${escapeHtml(aggregate.geography_level)} · ${escapeHtml(aggregate.geography_id)}</td><td>${escapeHtml(aggregate.unweighted_count)}</td><td>${aggregate.suppressed ? '<span class="tag tag-red">Suppressed</span>' : '<span class="tag tag-green">Published</span>'}</td></tr>`).join("");
+  return `${pageHeading("SURVEY RESEARCH", "Survey waves", "Plan fieldwork metadata and synchronize aggregate outputs with privacy safeguards.", `<button class="button button-primary" data-action="add-wave">${icon("plus")} Create wave</button>`)}
+  ${prototypeNotice()}
+  <section class="survey-guidance-grid">
+    ${guidanceCard("01", "Define the wave", "Set dates, sampling design, questionnaire version and consent version.")}
+    ${guidanceCard("02", "Capture consent", "Fieldwork requires consent records and bounded retention for restricted responses.")}
+    ${guidanceCard("03", "Publish aggregates", "Only geography-level outputs with suppression metadata are suitable for shared analysis.")}
+  </section>
+  ${state.waves.length ? `<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">PLANNED WAVES</div><h2>Wave metadata</h2></div></div><div class="table-scroll"><table><thead><tr><th>Wave</th><th>Dates</th><th>Status</th><th>Sampling</th></tr></thead><tbody>${state.waves.map((wave) => `<tr><td><strong>${escapeHtml(wave.wave_name)}</strong><span class="cell-sub">${escapeHtml(wave.wave_id)}</span></td><td>${escapeHtml(wave.start_date)} – ${escapeHtml(wave.end_date)}</td><td><span class="tag tag-green">${escapeHtml(wave.status)}</span></td><td>${escapeHtml(wave.sampling_design)}</td></tr>`).join("")}</tbody></table></div></article>` : `<article class="panel empty-data-panel"><span class="empty-illustration">${icon("poll")}</span><div class="eyebrow">NO WAVES PLANNED</div><h2>Create a survey wave</h2><p>Wave metadata remains local in this prototype. Production synchronization requires an authenticated account and assigned role.</p><button class="button button-primary" data-action="add-wave">${icon("plus")} Create wave</button></article>`}
+  <section class="survey-workflow-grid">
+    <article class="panel survey-form-panel"><div class="panel-kicker">ENUMERATOR CAPTURE</div><h2>Queue a restricted response</h2><p class="form-description">Store only the permitted response fields. The browser queue is used for offline synchronization.</p><form id="response-form" class="survey-form">
+      <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
+      <div class="form-row"><label>Geography level <span class="required">*</span><select name="geography_level" required><option value="">Select level</option><option value="state">State</option><option value="district">District</option><option value="constituency">Constituency</option><option value="mandal">Mandal</option></select></label><label>Geography ID <span class="required">*</span><input name="geography_id" required placeholder="e.g. AP-D-01"></label></div>
+      <div class="form-row"><label>Question code <span class="required">*</span><input name="question_code" required placeholder="Q01"></label><label>Response code <span class="required">*</span><input name="response_code" required placeholder="OPT_A"></label></div>
+      <div class="form-row"><label>Collection channel <span class="required">*</span><select name="collection_channel" required><option value="offline_app">Offline app</option><option value="web">Web</option><option value="phone">Phone</option></select></label><label>Duration (seconds)<input name="duration_seconds" type="number" min="0" step="1" placeholder="Optional"></label></div>
+      <label class="consent-row"><input name="consent_recorded" type="checkbox" value="true" required><span>Consent was recorded for this response.</span></label>
+      <button class="button button-primary full-button" type="submit">${icon("plus")} Queue response</button>
+    </form></article>
+    <article class="panel queue-panel"><div class="panel-heading"><div><div class="panel-kicker">OFFLINE QUEUE</div><h2>Pending responses</h2><p>Responses remain on this device until synchronized.</p></div><span class="tag tag-neutral">${state.queuedResponses.length} queued</span></div>${state.queuedResponses.length ? `<div class="table-scroll"><table><thead><tr><th>Question</th><th>Geography</th><th>Wave</th><th>Status</th></tr></thead><tbody>${queueRows}</tbody></table></div><button class="button button-secondary full-button" data-action="sync-queue">${icon("upload")} Synchronize queue</button>` : emptyInline("Queue is empty", "Queued responses will appear here.")}</article>
+  </section>
+  <section class="survey-workflow-grid">
+    <article class="panel survey-form-panel"><div class="panel-kicker">AGGREGATE OUTPUT</div><h2>Publish a geography-level aggregate</h2><p class="form-description">Only publish reviewed, source-linked aggregates with small-cell suppression metadata.</p><form id="aggregate-form" class="survey-form">
+      <label>Survey wave <span class="required">*</span><select name="wave_id" required ${waveOptions ? "" : "disabled"}><option value="">Select a wave</option>${waveOptions}</select></label>
+      <div class="form-row"><label>Geography level <span class="required">*</span><select name="geography_level" required><option value="">Select level</option><option value="state">State</option><option value="district">District</option><option value="constituency">Constituency</option><option value="mandal">Mandal</option></select></label><label>Geography ID <span class="required">*</span><input name="geography_id" required placeholder="e.g. AP-D-01"></label></div>
+      <div class="form-row"><label>Question code <span class="required">*</span><input name="question_code" required placeholder="Q01"></label><label>Response code <span class="required">*</span><input name="response_code" required placeholder="OPT_A"></label></div>
+      <label>Source <span class="required">*</span><select name="source_id" required ${sourceOptions ? "" : "disabled"}><option value="">Select a source</option>${sourceOptions}</select></label>
+      <div class="form-row"><label>Unweighted count <span class="required">*</span><input name="unweighted_count" type="number" min="0" step="1" required></label><label>Weighted estimate (%)<input name="weighted_estimate_pct" type="number" min="0" max="100" step="0.01"></label></div>
+      <label>Methodology note<textarea name="methodology_note" placeholder="Review basis, weighting or suppression note"></textarea></label>
+      <label class="consent-row"><input name="suppressed" type="checkbox" value="true"><span>Suppress this aggregate for disclosure protection.</span></label>
+      <button class="button button-primary full-button" type="submit">${icon("shield")} Publish aggregate</button>
+    </form></article>
+    <article class="panel aggregate-panel"><div class="panel-heading"><div><div class="panel-kicker">PUBLISHED AGGREGATES</div><h2>Reviewable outputs</h2><p>Geography-level records loaded from the production API.</p></div><span class="tag tag-neutral">${state.aggregates.length} records</span></div>${state.aggregates.length ? `<div class="table-scroll"><table><thead><tr><th>Question</th><th>Geography</th><th>Count</th><th>Disclosure</th></tr></thead><tbody>${aggregateRows}</tbody></table></div>` : emptyInline("No aggregates loaded", "Sign in to load and publish reviewed outputs.")}</article>
+  </section>
+  <article class="panel suppression-panel"><span class="suppression-mark">!</span><div><strong>Small-cell suppression is mandatory</strong><p>Never publish aggregates that expose individuals. Suppressed outputs should carry the reason and review status.</p></div><button class="text-button" data-view="safeguards">Read safeguards ${icon("arrow")}</button></article>`;
+}
+
+function guidanceCard(number, title, description) {
+  return `<article class="panel guidance-card"><span class="guidance-number">${number}</span><div><strong>${title}</strong><p>${description}</p></div></article>`;
+}
+
+function sourcesView() {
+  return `${pageHeading("PROVENANCE", "Source register", "Track publisher, dataset, publication date and retrieval details before importing data.", `<button class="button button-primary" data-action="focus-source">${icon("plus")} Add source</button>`)}
+  ${prototypeNotice()}
+  <section class="source-layout">
+    <article class="panel source-form-panel"><div class="panel-kicker">NEW REGISTER ENTRY</div><h2>Add a source</h2><p class="form-description">Use a stable source ID and a direct HTTPS URL when available.</p><form id="source-form">
+      <label>Source ID <span class="required">*</span><input name="source_id" required placeholder="e.g. CEO-AP-2024"></label>
+      <label>Publisher <span class="required">*</span><input name="publisher" required placeholder="Publishing organization"></label>
+      <label>Dataset name <span class="required">*</span><input name="dataset_name" required placeholder="Dataset title"></label>
+      <div class="form-row"><label>Publication date<input name="publication_date" type="date"></label><label>Quality rating<select name="quality_rating"><option value="primary">Primary</option><option value="official_secondary">Official secondary</option><option value="secondary">Secondary</option><option value="unverified">Unverified</option></select></label></div>
+      <label>Source URL<input name="source_url" type="url" placeholder="https://example.gov/..."></label>
+      <label>Notes<textarea name="notes" placeholder="Scope, version or limitations"></textarea></label>
+      <button class="button button-primary full-button" type="submit">${icon("plus")} Register source</button>
+    </form></article>
+    <article class="panel source-list-panel"><div class="panel-heading"><div><div class="panel-kicker">REGISTERED SOURCES</div><h2>Source entries</h2><p>Local session entries with provenance metadata.</p></div><span class="tag tag-neutral">${state.sources.length} entries</span></div>${state.sources.length ? `<div class="table-scroll"><table><thead><tr><th>Source</th><th>Publisher</th><th>Quality</th><th>Retrieved</th></tr></thead><tbody>${state.sources.map((source) => `<tr><td><strong>${escapeHtml(source.dataset_name)}</strong><span class="cell-sub">${escapeHtml(source.source_id)}</span></td><td>${escapeHtml(source.publisher)}</td><td><span class="tag tag-green">${escapeHtml(source.quality_rating)}</span></td><td>${escapeHtml(source.retrieved_at?.slice(0, 10) || "—")}</td></tr>`).join("")}</tbody></table></div>` : emptyInline("No sources registered", "Add a source before importing linked data.")}</article>
+  </section>`;
+}
+
+function importsView() {
+  const csv = state.csvData;
+  const previewHeaders = csv?.headers.slice(0, 8) || [];
+  const previewRows = csv?.data.slice(0, 10) || [];
+  return `${pageHeading("DATA WORKFLOW", "Data imports", "Validate local files before any production import. Files are read in the browser and are not uploaded.", `<a class="button button-secondary" href="/template" download>${icon("file")} Download template</a>`)}
+  ${prototypeNotice()}
+  <section class="import-cards">
+    <article class="panel import-card"><span class="import-icon green">${icon("map")}</span><div class="panel-kicker">BOUNDARY GEOMETRY</div><h2>GeoJSON boundary file</h2><p>Preview FeatureCollection polygons and inspect safe properties. Geometry stays in browser memory.</p><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose GeoJSON</button><span class="file-hint">.geojson or .json · local only</span></article>
+    <article class="panel import-card"><span class="import-icon blue">${icon("database")}</span><div class="panel-kicker">STRUCTURED DATA</div><h2>CSV validation</h2><p>Check provenance, required columns and prohibited individual-response fields before import.</p><button class="button button-primary" data-action="open-csv">${icon("upload")} Choose CSV</button><span class="file-hint">.csv · local validation only</span></article>
+  </section>
+  ${csv ? `<article class="panel validation-panel"><span class="validation-icon">${icon("check")}</span><div><strong>${escapeHtml(csv.fileName)} validated</strong><p>${csv.rows} rows · ${csv.headers.length} columns · source-linked structure accepted</p></div><button class="text-button" data-action="clear-csv">Clear ${icon("arrow")}</button></article>
+  <section class="import-review-grid"><article class="panel import-target-panel"><div class="panel-kicker">PRODUCTION TARGET</div><h2>Review and import</h2><p class="form-description">Select the destination table, then import only after verifying the preview.</p><label>Import type<select id="import-target" required><option value="">Select destination</option><option value="admin-units">Admin units</option><option value="constituencies">Constituencies</option><option value="polling-stations">Polling stations</option><option value="parties">Political parties</option><option value="candidates">Candidates</option><option value="election-results">Election results</option><option value="aggregates">Survey aggregates</option></select></label><button class="button button-primary full-button" data-action="run-import">${icon("upload")} Import to production</button><p class="file-hint">Requires sign-in and platform_admin or state_analyst role.</p></article>
+  <article class="panel import-preview-panel"><div class="panel-heading"><div><div class="panel-kicker">ROW PREVIEW</div><h2>First ${previewRows.length} validated rows</h2></div><span class="tag tag-neutral">${csv.rows} total</span></div><div class="table-scroll"><table><thead><tr>${previewHeaders.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${previewRows.map((row) => `<tr>${previewHeaders.map((header) => `<td>${escapeHtml(row[header])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></article></section>` : ""}
+  <article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">IMPORT LOG</div><h2>Session validation history</h2></div><span class="tag tag-neutral">${state.importLog.length} entries</span></div>${state.importLog.length ? `<div class="table-scroll"><table><thead><tr><th>File or entry</th><th>Type</th><th>Detail</th><th>Time</th></tr></thead><tbody>${state.importLog.map((entry) => `<tr><td><strong>${escapeHtml(entry.name)}</strong></td><td>${escapeHtml(entry.type)}</td><td>${escapeHtml(entry.detail)}</td><td>${escapeHtml(entry.time)}</td></tr>`).join("")}</tbody></table></div>` : emptyInline("No files validated", "Choose a GeoJSON or CSV file to start a local check.")}</article>`;
+}
+
+function safeguardsView() {
+  const cards = [
+    ["01", "Data minimization", "Collect only fields needed for the stated research purpose.", ["No direct identifiers", "No raw individual response exports", "Bounded retention"]],
+    ["02", "Access control", "Production access requires authentication, role assignment and geography scope.", ["Least-privilege roles", "Session checks", "Administrative audit events"]],
+    ["03", "Aggregate disclosure", "Shared outputs must be geography-level and small-cell suppressed.", ["Weighted estimates only", "Suppression metadata", "Review before publication"]],
+    ["04", "Source provenance", "Every dataset needs a stable source ID and retrieval information.", ["Publisher and dataset", "Publication date", "Quality and limitations"]]
+  ];
+  return `${pageHeading("PROTECTION", "Privacy & safeguards", "Operational guardrails for responsible statewide research and production deployment.", "")}
+  <div class="safeguard-banner"><span>${icon("shield")}</span><div><strong>This prototype is not a production system</strong><p>It does not establish authentication, authorization, encryption, backup, audit or retention controls. Use only non-sensitive test data.</p></div></div>
+  <section class="safeguards-grid">${cards.map(([number, title, description, bullets]) => `<article class="panel safeguard-card"><span class="safeguard-index">${number}</span><div><h2>${title}</h2><p>${description}</p><ul>${bullets.map((bullet) => `<li>${bullet}</li>`).join("")}</ul></div></article>`).join("")}</section>
+  <article class="panel legal-note note-panel"><span class="note-icon">${icon("info")}</span><div><strong>Before production use</strong><p>Obtain current privacy, election-law, fieldwork and data-sharing approvals. Review the SQL migrations and edge-function policies with a security-qualified reviewer.</p></div></article>`;
+}
+
+function render() {
+  const renderers = { overview: overviewView, geography: geographyView, elections: electionsView, surveys: surveysView, sources: sourcesView, imports: importsView, safeguards: safeguardsView };
+  appContent.innerHTML = renderers[state.view]();
+  topbarSection.textContent = viewNames[state.view];
+  document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === state.view));
+  appContent.focus({ preventScroll: true });
+}
+
+function switchView(view) {
+  if (!viewNames[view]) return;
+  state.view = view;
+  sidebar.classList.remove("sidebar-open");
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function addLog(name, type, detail) {
+  state.importLog.unshift({ name, type, detail, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+  state.importLog = state.importLog.slice(0, 30);
+}
+
+async function handleGeoFile(file) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (parsed.type !== "FeatureCollection" || !Array.isArray(parsed.features)) throw new Error("GeoJSON must be a FeatureCollection.");
+    if (!parsed.features.every((feature) => feature?.geometry && ["Polygon", "MultiPolygon"].includes(feature.geometry.type))) throw new Error("Only Polygon and MultiPolygon geometries are supported.");
+    state.geojson = parsed;
+    state.selectedFeature = null;
+    state.selectedIndex = null;
+    addLog(file.name, "GeoJSON", `${parsed.features.length} polygon features`);
+    render();
+    toast(`${file.name} loaded for local preview.`);
+  } catch (error) {
+    toast(error.message || "Could not read GeoJSON.", true);
+  } finally {
+    geoInput.value = "";
+  }
+}
+
+async function handleCsvFile(file) {
+  try {
+    const parsed = parseCsv(await file.text());
+    validateCsvHeaders(parsed.normalizedHeaders);
+    state.csvData = { fileName: file.name, rows: parsed.rows, headers: parsed.normalizedHeaders, data: parsed.data };
+    addLog(file.name, "CSV", `${parsed.rows} rows validated`);
+    render();
+    toast(`${file.name} passed local validation.`);
+  } catch (error) {
+    toast(error.message || "CSV validation failed.", true);
+  } finally {
+    csvInput.value = "";
+  }
+
+  async function importCsvData() {
+    if (!state.csvData) {
+      toast("Validate a CSV file first.", true);
+      return;
+    }
+    const target = document.querySelector("#import-target")?.value;
+    if (!target) {
+      toast("Select a production destination.", true);
+      return;
+    }
+    if (!state.profile || !isSupabaseConfigured) {
+      toast("Sign in with a production role to import records.", true);
+      openAuth();
+      return;
+    }
+    try {
+      const rows = normalizeImportRows(state.csvData.data);
+      const response = await callApi(`imports/${target}`, {
+        method: "POST",
+        body: { rows }
+      });
+      state.csvData.imported = true;
+      addLog(state.csvData.fileName, "Production import", `${response.rows} rows -> ${target}`);
+      await loadProductionData();
+      render();
+      toast(`${response.rows} rows imported to ${target}.`);
+    } catch (error) {
+      toast(error.message || "Production import failed.", true);
+    }
+  }
+}
+
+async function registerSource(form) {
+  const values = Object.fromEntries(new FormData(form));
+  const sourceId = values.source_id.trim();
+  if (!sourceId || !values.publisher.trim() || !values.dataset_name.trim()) {
+    toast("Source ID, publisher and dataset name are required.", true);
+    return;
+  }
+  if (values.source_url && !/^https:\/\/[^/\s]+/i.test(values.source_url)) {
+    toast("Source URL must use HTTPS.", true);
+    return;
+  }
+  const source = {
+    ...values,
+    source_id: sourceId,
+    retrieved_at: new Date().toISOString(),
+    quality_rating: values.quality_rating || "unverified"
+  };
+  try {
+    if (state.profile && isSupabaseConfigured) {
+      await callApi("sources", { method: "POST", body: source });
+    }
+    state.sources.unshift(source);
+    addLog(source.dataset_name, "Source", `${source.source_id} · ${source.publisher}`);
+    form.reset();
+    render();
+    toast(state.profile ? "Source registered in production." : "Source registered in this session.");
+  } catch (error) {
+    toast(error.message || "Could not register source.", true);
+  }
+}
+
+async function createWave() {
+  const waveId = `WAVE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const today = new Date();
+  const end = new Date(today);
+  end.setDate(today.getDate() + 14);
+  const wave = {
+    wave_id: waveId,
+    wave_name: `Survey wave ${state.waves.length + 1}`,
+    start_date: today.toISOString().slice(0, 10),
+    end_date: end.toISOString().slice(0, 10),
+    sampling_design: "To be reviewed",
+    questionnaire_version: "draft-1",
+    consent_version: "draft-1",
+    status: "planned"
+  };
+  try {
+    if (state.profile && isSupabaseConfigured) {
+      await callApi("survey-waves", { method: "POST", body: wave });
+    }
+    state.waves.unshift(wave);
+    addLog(wave.wave_name, "Survey wave", state.profile ? "Production wave metadata" : "Local planning metadata");
+    render();
+    toast(state.profile ? "Survey wave added to production." : "Survey wave added locally.");
+  } catch (error) {
+    toast(error.message || "Could not create survey wave.", true);
+  }
+}
+
+async function queueResponse(form) {
+  const values = Object.fromEntries(new FormData(form));
+  const response = {
+    response_id: crypto.randomUUID(),
+    wave_id: values.wave_id,
+    geography_level: values.geography_level,
+    geography_id: values.geography_id.trim(),
+    question_code: values.question_code.trim(),
+    response_code: values.response_code.trim(),
+    collection_channel: values.collection_channel,
+    consent_recorded: values.consent_recorded === "true",
+    collected_at: new Date().toISOString(),
+    retention_until: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    enumerator_id: state.profile?.user_id || "local-enumerator",
+    duration_seconds: values.duration_seconds ? Number(values.duration_seconds) : undefined
+  };
+  if (!response.wave_id || !response.geography_id || !response.question_code || !response.response_code || !response.consent_recorded) {
+    toast("Complete all required response fields and consent.", true);
+    return;
+  }
+  try {
+    await enqueueResponse(response);
+    state.queuedResponses = await listQueuedResponses();
+    form.reset();
+    render();
+    toast("Restricted response queued on this device.");
+  } catch (error) {
+    toast(error.message || "Could not queue response.", true);
+  }
+}
+
+async function publishAggregate(form) {
+  const values = Object.fromEntries(new FormData(form));
+  if (!state.profile || !isSupabaseConfigured) {
+    toast("Sign in with a production role to publish aggregates.", true);
+    openAuth();
+    return;
+  }
+  const aggregate = {
+    wave_id: values.wave_id,
+    geography_level: values.geography_level,
+    geography_id: values.geography_id.trim(),
+    question_code: values.question_code.trim(),
+    response_code: values.response_code.trim(),
+    source_id: values.source_id,
+    unweighted_count: Number(values.unweighted_count),
+    weighted_estimate_pct: values.weighted_estimate_pct ? Number(values.weighted_estimate_pct) : undefined,
+    suppressed: values.suppressed === "true",
+    methodology_note: values.methodology_note?.trim() || undefined
+  };
+  try {
+    await callApi("survey-aggregates", { method: "POST", body: aggregate });
+    state.aggregates.unshift(aggregate);
+    addLog(`${aggregate.question_code} · ${aggregate.response_code}`, "Aggregate", `${aggregate.geography_level} · ${aggregate.geography_id}`);
+    form.reset();
+    render();
+    toast("Survey aggregate published.");
+  } catch (error) {
+    toast(error.message || "Could not publish aggregate.", true);
+  }
+}
+
+async function syncQueuedResponses() {
+  if (!isSupabaseConfigured || !supabase) {
+    toast("Production sync requires Supabase configuration.", true);
+    return;
+  }
+  try {
+    const session = await supabase.auth.getSession();
+    if (!session.data.session) {
+      toast("Sign in before synchronizing responses.", true);
+      openAuth();
+      return;
+    }
+    const queued = await listQueuedResponses();
+    for (const response of queued) {
+      await callApi("survey-responses", {
+        method: "POST",
+        body: {
+          ...response,
+          enumerator_id: state.profile?.user_id || response.enumerator_id
+        }
+      });
+      await removeQueuedResponse(response.response_id);
+    }
+    state.queuedResponses = await listQueuedResponses();
+    render();
+    toast(`${queued.length} response${queued.length === 1 ? "" : "s"} synchronized.`);
+  } catch (error) {
+    toast(error.message || "Synchronization failed.", true);
+  }
+}
+
+function openAuth() {
+  if (!isSupabaseConfigured || !supabase) {
+    toast("Supabase is not configured for production access.", true);
+    return;
+  }
+  authError.hidden = true;
+  authDialog.showModal();
+}
+
+async function loadProductionData() {
+  const [sourcesResponse, wavesResponse, aggregatesResponse, electionsResponse] = await Promise.all([
+    callApi("sources"),
+    callApi("survey-waves"),
+    callApi("survey-aggregates"),
+    callApi("election-results")
+  ]);
+  state.sources = sourcesResponse.sources || [];
+  state.waves = wavesResponse.waves || [];
+  state.aggregates = aggregatesResponse.aggregates || [];
+  state.electionRecords = electionsResponse.records || [];
+}
+
+async function authenticate(event) {
+  event.preventDefault();
+  const form = new FormData(authForm);
+  const email = String(form.get("email") || "").trim();
+  const password = String(form.get("password") || "");
+  authSubmit.disabled = true;
+  authError.hidden = true;
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    const profileResponse = await callApi("me");
+    state.profile = profileResponse.profile;
+    await loadProductionData();
+    authDialog.close();
+    authButton.textContent = "Signed in";
+    toast(`Signed in as ${email}.`);
+  } catch (error) {
+    authError.textContent = error.message || "Sign-in failed.";
+    authError.hidden = false;
+  } finally {
+    authSubmit.disabled = false;
+  }
+
+}
+
+async function signUp() {
+  const form = new FormData(authForm);
+  const email = String(form.get("email") || "").trim();
+  const password = String(form.get("password") || "");
+  if (!email || password.length < 8) {
+    authError.textContent = "Enter an email and a password of at least 8 characters.";
+    authError.hidden = false;
+    return;
+  }
+  try {
+    const { error } = await supabase.auth.signUp({ email, password });
+    if (error) throw error;
+    authError.textContent = "Account created. Confirm your email, then sign in.";
+    authError.hidden = false;
+  } catch (error) {
+    authError.textContent = error.message || "Account creation failed.";
+    authError.hidden = false;
+  }
+}
+
+async function refreshSession() {
+  if (!supabase) return;
+  const { data } = await supabase.auth.getSession();
+  if (data.session) {
+    authButton.textContent = "Signed in";
+    try {
+      const response = await callApi("me");
+      state.profile = response.profile;
+      await loadProductionData();
+    } catch (error) {
+      state.profile = null;
+      toast(error.message || "Could not load production records.", true);
+    }
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const viewTarget = event.target.closest("[data-view]");
+  if (viewTarget) switchView(viewTarget.dataset.view);
+  const actionTarget = event.target.closest("[data-action]");
+  if (!actionTarget) return;
+  const action = actionTarget.dataset.action;
+  if (action === "open-geo") geoInput.click();
+  if (action === "open-csv") csvInput.click();
+  if (action === "clear-csv") {
+    state.csvData = null;
+    render();
+  }
+  if (action === "focus-source") document.querySelector("[name='source_id']")?.focus();
+  if (action === "add-wave") createWave();
+  if (action === "close-auth") authDialog.close();
+  if (action === "sync-queue") syncQueuedResponses();
+  if (action === "open-auth") openAuth();
+  if (action === "run-import") importCsvData();
+  if (action === "clear-election-filters") {
+    const year = document.querySelector("#election-year");
+    const type = document.querySelector("#election-type");
+    const search = document.querySelector("#election-search");
+    if (year) year.value = "";
+    if (type) type.value = "";
+    if (search) search.value = "";
+    document.querySelectorAll(".election-record-row").forEach((row) => { row.hidden = false; });
+  }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id === "geography-level") {
+    toast(`Scope set to ${event.target.value}.`);
+  }
+  if (event.target.id === "election-year" || event.target.id === "election-type") {
+    applyElectionFilters();
+  }
+});
+
+document.addEventListener("submit", (event) => {
+  if (event.target.id === "source-form") {
+    event.preventDefault();
+    registerSource(event.target);
+  }
+  if (event.target.id === "response-form") {
+    event.preventDefault();
+    queueResponse(event.target);
+  }
+  if (event.target.id === "aggregate-form") {
+    event.preventDefault();
+    publishAggregate(event.target);
+  }
+  if (event.target.id === "election-form") {
+    event.preventDefault();
+    addElectionResult(event.target);
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.id === "feature-search" && state.geojson) {
+    const query = event.target.value.trim().toLowerCase();
+    document.querySelectorAll(".boundary-shape").forEach((shape) => {
+      const feature = state.geojson.features[Number(shape.dataset.featureIndex)];
+      const text = JSON.stringify(feature.properties || {}).toLowerCase();
+      shape.classList.toggle("layer-hidden", query && !text.includes(query));
+    });
+  }
+  if (event.target.id === "election-search") {
+    applyElectionFilters();
+  }
+});
+
+function applyElectionFilters() {
+  const year = document.querySelector("#election-year")?.value;
+  const type = document.querySelector("#election-type")?.value;
+  const query = document.querySelector("#election-search")?.value.trim().toLowerCase();
+  document.querySelectorAll(".election-record-row").forEach((row) => {
+    const matchesYear = !year || row.dataset.year === year;
+    const matchesType = !type || row.dataset.type === type;
+    const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+    row.hidden = !(matchesYear && matchesType && matchesQuery);
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.target.matches(".boundary-shape") && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    event.target.click();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const featureTarget = event.target.closest("[data-feature-index]");
+  if (!featureTarget) return;
+  const index = Number(featureTarget.dataset.featureIndex);
+  state.selectedIndex = index;
+  state.selectedFeature = state.geojson.features[index];
+  render();
+});
+
+document.querySelector("#mobile-menu").addEventListener("click", () => sidebar.classList.toggle("sidebar-open"));
+document.querySelector("#language-toggle").addEventListener("click", () => {
+  state.language = state.language === "EN" ? "TE" : "EN";
+  document.querySelector("#language-toggle").innerHTML = `${state.language} <span>⌄</span>`;
+  toast(state.language === "TE" ? "Telugu interface label selected." : "English interface selected.");
+});
+authButton.addEventListener("click", openAuth);
+authForm.addEventListener("submit", authenticate);
+authSignup.addEventListener("click", signUp);
+geoInput.addEventListener("change", () => {
+  const file = geoInput.files?.[0];
+  if (file) handleGeoFile(file);
+});
+csvInput.addEventListener("change", () => {
+  const file = csvInput.files?.[0];
+  if (file) handleCsvFile(file);
+});
+
+async function initialize() {
+  try {
+    state.queuedResponses = await listQueuedResponses();
+  } catch {
+    state.queuedResponses = [];
+  }
+  await refreshSession();
+  render();
+}
+
+initialize();

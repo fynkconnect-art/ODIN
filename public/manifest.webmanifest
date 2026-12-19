@@ -1,0 +1,17 @@
+{
+  "name": "AP 2029 Statewide Platform",
+  "short_name": "AP 2029",
+  "description": "Local prototype for statewide geography and aggregate research.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7f4",
+  "theme_color": "#f5f7f4",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

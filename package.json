@@ -1,0 +1,21 @@
+{
+  "name": "ap-2029-statewide-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Privacy-first statewide geography and public-opinion research prototype for Andhra Pradesh.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/csv-validation.js && node --check public/supabase-client.js && node --check public/api.js && node --check public/offline-queue.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.89.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0"
+  }
+}
