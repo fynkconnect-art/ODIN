@@ -31,7 +31,7 @@ const state = {
   boundaryLoaded: false,
   boundaryHasMore: false,
   boundaryNextOffset: 0,
-  boundaryKind: "admin",
+  boundaryKind: "constituency",
   authenticated: false,
   sources: [],
   waves: [],
@@ -871,7 +871,7 @@ async function signOut() {
   state.boundaryLoaded = false;
   state.boundaryHasMore = false;
   state.boundaryNextOffset = 0;
-  state.boundaryKind = "admin";
+  state.boundaryKind = "constituency";
   state.selectedFeature = null;
   state.selectedIndex = null;
   updateAccountUi();
