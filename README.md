@@ -15,7 +15,7 @@ deployment metadata includes baseline browser security headers and immutable ass
 
 ## Run locally
 
-Requires Node.js 20 or later. No package installation is needed.
+Requires Node.js 26.x (the same major version declared in `package.json`, `.nvmrc`, and the Vercel project setting). No package installation is needed.
 
 ```powershell
 npm run dev
@@ -47,6 +47,12 @@ Without Supabase configuration, imported map geometry, source entries, wave plan
 ## Database setup
 
 The SQL scripts target PostgreSQL 16+ with PostGIS 3+. Apply `001_foundation.sql`, then `002_workbook_alignment_and_rls.sql`, followed by `003_aggregate_provenance.sql`, `006_api_access.sql`, `007_constituency_boundary_api.sql`, `008_constituency_boundary_repair.sql`, `009_survey_terms_acceptance.sql`, then `010_questionnaire_v1.sql` using a database migration tool. The migrations assume the preceding files have been applied. Review and test the supplied RLS policies, `service_role` grants, PostgREST schema exposure and application role/session-variable setup before connecting any application. Do not use this static prototype to process restricted research data.
+
+## Edge-function deployment
+
+Set `AP2029_ALLOWED_ORIGIN` in the Supabase edge-function environment to the exact production
+frontend origin (for example, `https://your-domain.example`). The `ap2029-api` function fails closed
+and does not allow browser CORS requests when this setting is absent or empty.
 
 ## Before production
 

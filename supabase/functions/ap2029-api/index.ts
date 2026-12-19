@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
+const allowedOrigin = (Deno.env.get("AP2029_ALLOWED_ORIGIN")?.trim() ?? "").replace(/\/+$/, "");
+
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": allowedOrigin || "null",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
 };
@@ -239,6 +241,14 @@ function parsePath(url: URL) {
 }
 
 Deno.serve(async (request) => {
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    const normalizedOrigin = origin.replace(/\/+$/, "");
+    if (!allowedOrigin || normalizedOrigin !== allowedOrigin) {
+      return new Response("Origin not allowed", { status: 403, headers: corsHeaders });
+    }
+  }
+
   if (request.method === "OPTIONS") {
     return new Response("ok", { status: 200, headers: corsHeaders });
   }
@@ -554,11 +564,6 @@ Deno.serve(async (request) => {
     return json({ error: "Route not found" }, 404);
   } catch (error) {
     console.error(error);
-    const message = error instanceof Error
-      ? error.message
-      : error && typeof error === "object" && "message" in error
-        ? String(error.message)
-        : "Unexpected server error";
-    return json({ error: message }, 500);
+    return json({ error: "Internal server error" }, 500);
   }
 });

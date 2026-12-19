@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Privacy-first statewide geography and public-opinion research platform for Andhra Pradesh.",
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4173",
