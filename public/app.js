@@ -31,6 +31,7 @@ const state = {
   boundaryLoaded: false,
   boundaryHasMore: false,
   boundaryNextOffset: 0,
+  boundaryKind: "admin",
   authenticated: false,
   sources: [],
   waves: [],
@@ -239,8 +240,9 @@ function boundaryImportPanel() {
   const propertyOptions = propertyKeys.map((key) => `<option value="${escapeHtml(key)}">${escapeHtml(key)}</option>`).join("");
   const sourceOptions = state.sources.map((source) => `<option value="${escapeHtml(source.source_id)}">${escapeHtml(source.dataset_name)} (${escapeHtml(source.source_id)})</option>`).join("");
   const canImport = state.profile && ["platform_admin", "state_analyst"].includes(state.profile.role);
-  return `<article class="panel import-target-panel"><div class="panel-heading"><div><div class="panel-kicker">PERSIST BOUNDARIES</div><h2>Save to the shared workspace</h2><p>Each feature ID must match an existing administrative unit. Import admin units first if needed.</p></div></div><form id="boundary-import-form" class="survey-form">
-    <label>Feature property containing admin unit IDs <span class="required">*</span><select name="unit_id_property" required ${propertyOptions ? "" : "disabled"}><option value="">Select a property</option>${propertyOptions}</select></label>
+  return `<article class="panel import-target-panel"><div class="panel-heading"><div><div class="panel-kicker">PERSIST BOUNDARIES</div><h2>Save to the shared workspace</h2><p>Each feature ID must match an existing administrative unit or constituency.</p></div></div><form id="boundary-import-form" class="survey-form">
+    <label>Boundary type <span class="required">*</span><select name="boundary_kind" required><option value="admin">Administrative unit</option><option value="constituency">Assembly constituency</option></select></label>
+    <label>Feature property containing boundary IDs <span class="required">*</span><select name="unit_id_property" required ${propertyOptions ? "" : "disabled"}><option value="">Select a property</option>${propertyOptions}</select></label>
     <div class="form-row"><label>Boundary version <span class="required">*</span><input name="boundary_version" required placeholder="e.g. 2026-official-v1"></label><label>Valid from <span class="required">*</span><input name="valid_from" type="date" required></label></div>
     <label>Source <span class="required">*</span><select name="source_id" required ${sourceOptions ? "" : "disabled"}><option value="">Select a registered source</option>${sourceOptions}</select></label>
     <button class="button button-primary full-button" type="submit" ${canImport ? "" : "disabled"}>${icon("upload")} Save ${features.length} boundaries</button>
@@ -481,6 +483,7 @@ async function importBoundaryGeometry(form) {
     return;
   }
   const values = Object.fromEntries(new FormData(form));
+  const boundaryKind = values.boundary_kind === "constituency" ? "constituency" : "admin";
   const propertyKey = String(values.unit_id_property || "");
   const features = state.geojson.features;
   const ids = features.map((feature) => String(feature.properties?.[propertyKey] ?? "").trim());
@@ -493,15 +496,17 @@ async function importBoundaryGeometry(form) {
     return;
   }
   const rows = features.map((feature, index) => ({
-    admin_unit_id: ids[index],
+    [boundaryKind === "constituency" ? "constituency_id" : "admin_unit_id"]: ids[index],
     boundary_version: String(values.boundary_version).trim(),
     valid_from: values.valid_from,
     source_id: values.source_id,
     geom: feature.geometry
   }));
   try {
-    const result = await callApi("imports/boundaries", { method: "POST", body: { rows } });
-    state.geojsonPersisted = features.length > 0 || offset > 0;
+    state.boundaryKind = boundaryKind;
+    const importPath = boundaryKind === "constituency" ? "imports/constituency-boundaries" : "imports/boundaries";
+    const result = await callApi(importPath, { method: "POST", body: { rows } });
+    state.geojsonPersisted = features.length > 0;
     state.boundaryLoaded = false;
     addLog("Administrative boundaries", "Production import", `${result.rows} features saved`);
     try {
@@ -519,7 +524,7 @@ async function importBoundaryGeometry(form) {
 }
 
 async function loadBoundaryPage(offset) {
-  const result = await callApi(`boundaries?limit=500&offset=${offset}`);
+  const result = await callApi(`boundaries?kind=${state.boundaryKind}&limit=500&offset=${offset}`);
   const features = result.features || [];
   if (offset === 0) {
     state.geojson = features.length ? { type: "FeatureCollection", features } : null;
@@ -866,6 +871,7 @@ async function signOut() {
   state.boundaryLoaded = false;
   state.boundaryHasMore = false;
   state.boundaryNextOffset = 0;
+  state.boundaryKind = "admin";
   state.selectedFeature = null;
   state.selectedIndex = null;
   updateAccountUi();

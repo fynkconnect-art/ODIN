@@ -104,6 +104,10 @@ function requireNonEmpty(value: unknown) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function requirePresent(value: unknown) {
+  return requireNonEmpty(value) || (typeof value === "number" && Number.isFinite(value));
+}
+
 function isDate(value: unknown) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
@@ -192,7 +196,7 @@ function validateRows(rows: unknown, required: string[]) {
   for (const row of rows) {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error("Every row must be an object");
     for (const key of required) {
-      if (!requireNonEmpty((row as Record<string, unknown>)[key])) throw new Error(`Every row requires ${key}`);
+      if (!requirePresent((row as Record<string, unknown>)[key])) throw new Error(`Every row requires ${key}`);
     }
   }
 }
@@ -226,6 +230,10 @@ Deno.serve(async (request) => {
     }
 
     if (request.method === "GET" && path === "boundaries") {
+      const kind = url.searchParams.get("kind") || "admin";
+      if (!["admin", "constituency"].includes(kind)) {
+        return json({ error: "kind must be admin or constituency" }, 400);
+      }
       const requestedLimit = Number(url.searchParams.get("limit") || 500);
       const offset = Number(url.searchParams.get("offset") || 0);
       if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 500) {
@@ -234,7 +242,10 @@ Deno.serve(async (request) => {
       if (!Number.isInteger(offset) || offset < 0) {
         return json({ error: "offset must be a non-negative integer" }, 400);
       }
-      const { data, error } = await serviceClient.rpc("ap2029_list_admin_boundaries", {
+      const rpcName = kind === "constituency"
+        ? "ap2029_list_constituency_boundaries"
+        : "ap2029_list_admin_boundaries";
+      const { data, error } = await serviceClient.rpc(rpcName, {
         p_limit: requestedLimit + 1,
         p_offset: offset
       });
@@ -244,7 +255,9 @@ Deno.serve(async (request) => {
         type: "Feature",
         geometry: row.geom,
         properties: {
-          admin_unit_id: row.admin_unit_id,
+          [kind === "constituency" ? "constituency_id" : "admin_unit_id"]: kind === "constituency"
+            ? row.constituency_id
+            : row.admin_unit_id,
           boundary_version: row.boundary_version,
           valid_from: row.valid_from,
           valid_to: row.valid_to,
@@ -382,6 +395,26 @@ Deno.serve(async (request) => {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       const rows = body.rows;
       const importType = path.replace("imports/", "");
+      if (importType === "constituency-boundaries") {
+        validateRows(rows, ["constituency_id", "boundary_version", "valid_from", "source_id"]);
+        const boundaryRows = rows as Record<string, unknown>[];
+        const ids = new Set<string>();
+        for (const row of boundaryRows) {
+          if (!row.geom || typeof row.geom !== "object" || Array.isArray(row.geom)) {
+            throw new Error("Every constituency boundary row requires a GeoJSON geometry object");
+          }
+          if (!isDate(row.valid_from) || (row.valid_to && !isDate(row.valid_to))) {
+            throw new Error("Constituency boundary validity dates must use YYYY-MM-DD");
+          }
+          const uniqueId = `${row.constituency_id}\u0000${row.boundary_version}`;
+          if (ids.has(uniqueId)) throw new Error("Constituency and version pairs must be unique within an import");
+          ids.add(uniqueId);
+        }
+        const { data, error } = await serviceClient.rpc("ap2029_import_constituency_boundaries", { p_rows: rows });
+        if (error) throw error;
+        await auditEvent(user.id, "constituency_boundary_import.upsert", "core.constituency_boundary", undefined, "Import verified constituency boundary geometry", { rows: (rows as unknown[]).length });
+        return json({ ok: true, rows: data });
+      }
       if (importType === "boundaries") {
         validateRows(rows, ["admin_unit_id", "boundary_version", "valid_from", "source_id"]);
         const boundaryRows = rows as Record<string, unknown>[];
@@ -451,6 +484,11 @@ Deno.serve(async (request) => {
     return json({ error: "Route not found" }, 404);
   } catch (error) {
     console.error(error);
-    return json({ error: error instanceof Error ? error.message : "Unexpected server error" }, 500);
+    const message = error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error
+        ? String(error.message)
+        : "Unexpected server error";
+    return json({ error: message }, 500);
   }
 });
