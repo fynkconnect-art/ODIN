@@ -2,9 +2,9 @@
 
 Local-first prototype for the supplied Andhra Pradesh statewide research blueprint.
 
-## Production status
+## Release status
 
-This repository is a prototype and is **not yet a source-of-record or officially verified
+This repository is a release candidate and is **not yet a source-of-record or officially verified
 constituency-boundary system**. The community constituency view is exploratory; do not
 present it as official 2024 ECI/Gazette GIS. Production release additionally requires
 approved data sources, Supabase staging/production verification, legal and privacy review,
@@ -22,6 +22,11 @@ npm run dev
 ```
 
 Open <http://127.0.0.1:4173>. The app is an installable static PWA shell; its service worker caches only the interface files. `/health` reports the local server status.
+
+`npm start` serves the built `dist` directory (or `public` if no build exists). Set `HOST` and
+`PORT` when binding through a process manager; the default remains loopback-only. This Node
+server is intended for local/container hosting and health checks, while Vercel remains the
+documented static deployment target.
 
 ## Included in this build
 
@@ -44,5 +49,7 @@ Without Supabase configuration, imported map geometry, source entries, wave plan
 The SQL scripts target PostgreSQL 16+ with PostGIS 3+. Apply `001_foundation.sql`, then `002_workbook_alignment_and_rls.sql`, followed by `003_aggregate_provenance.sql`, `006_api_access.sql`, `007_constituency_boundary_api.sql`, `008_constituency_boundary_repair.sql`, `009_survey_terms_acceptance.sql`, then `010_questionnaire_v1.sql` using a database migration tool. The migrations assume the preceding files have been applied. Review and test the supplied RLS policies, `service_role` grants, PostgREST schema exposure and application role/session-variable setup before connecting any application. Do not use this static prototype to process restricted research data.
 
 ## Before production
+
+Do not claim production readiness until all items below are complete and evidenced:
 
 Review and test district/mandal scope enforcement, role-based access, MFA, audit events, encrypted backups and restore procedures; establish source and boundary validation pipelines; implement bounded retention and small-cell suppression; and obtain current privacy, election-law and fieldwork approvals. The architecture and workbook provide data-model direction, not verified or populated statewide records.

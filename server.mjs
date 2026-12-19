@@ -9,6 +9,7 @@ const distRoot = path.join(projectRoot, "dist");
 const publicRoot = path.join(projectRoot, "public");
 const root = existsSync(distRoot) ? distRoot : publicRoot;
 const port = Number(process.env.PORT || 4173);
+const host = process.env.HOST || "127.0.0.1";
 const types = {
   ".css": "text/css; charset=utf-8",
   ".geojson": "application/geo+json; charset=utf-8",
@@ -20,6 +21,14 @@ const types = {
   ".webmanifest": "application/manifest+json; charset=utf-8"
 };
 
+const securityHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co"
+};
+
 const server = createServer(async (request, response) => {
   if (request.method !== "GET") {
     response.writeHead(405, { Allow: "GET", "Content-Type": "text/plain; charset=utf-8" });
@@ -29,7 +38,7 @@ const server = createServer(async (request, response) => {
 
   const pathname = new URL(request.url || "/", "http://localhost").pathname;
   if (pathname === "/health") {
-    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    response.writeHead(200, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ status: "ok", mode: "local-prototype" }));
     return;
   }
@@ -66,7 +75,7 @@ const server = createServer(async (request, response) => {
       "Content-Type": isTemplateRequest
         ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         : types[path.extname(filePath)] || "application/octet-stream",
-      "X-Content-Type-Options": "nosniff"
+      ...securityHeaders
     });
     response.end(body);
   } catch (error) {
@@ -81,6 +90,19 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`AP 2029 prototype running at http://127.0.0.1:${port}`);
+server.listen(port, host, () => {
+  console.log(`AP 2029 prototype running at http://${host}:${port}`);
 });
+
+function shutdown(signal) {
+  console.log(`${signal} received; shutting down`);
+  server.close((error) => {
+    if (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
