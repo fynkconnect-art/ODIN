@@ -12,7 +12,54 @@ const response = await fetch("/ap-community-175.geojson");
 if (!response.ok) throw new Error(`Could not load constituency GeoJSON (${response.status})`);
 const geojson = await response.json();
 
-const features = geojson.features.filter((feature) => feature.geometry);
+const masterResponse = await fetch("/static/ap-2024-ac-master.csv");
+if (!masterResponse.ok) throw new Error(`Could not load 2024 seat master (${masterResponse.status})`);
+const masterText = await masterResponse.text();
+
+const parseCsvRow = (line) => {
+  const values = [];
+  let value = "";
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (character === '"') {
+      quoted = !quoted;
+    } else if (character === "," && !quoted) {
+      values.push(value);
+      value = "";
+    } else {
+      value += character;
+    }
+  }
+  values.push(value);
+  return values;
+};
+
+const masterLines = masterText.trim().split(/\r?\n/);
+const masterHeaders = parseCsvRow(masterLines.shift() || "");
+const seatMaster = new Map(
+  masterLines.map((line) => {
+    const values = parseCsvRow(line);
+    const row = Object.fromEntries(masterHeaders.map((header, index) => [header, values[index] || ""]));
+    return [String(Number(row.ac_no)), row];
+  })
+);
+
+const features = geojson.features
+  .filter((feature) => feature.geometry)
+  .map((feature) => {
+    const seatNumber = String(feature.properties.AC_NO ?? feature.properties.ac_no ?? "");
+    const master = seatMaster.get(seatNumber);
+    if (!master) return feature;
+    feature.properties = {
+      ...feature.properties,
+      ac_name_eci: master.ac_name_eci,
+      reservation_2024: master.reservation,
+      winner_party_2024: master.winner_party_2024,
+      seat_master_status: "UNVERIFIED pending manual approval"
+    };
+    return feature;
+  });
 loading?.remove();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -121,7 +168,15 @@ const selectFeature = (feature) => {
   polygonMeshes
     .filter((mesh) => mesh.userData.feature === feature)
     .forEach((mesh) => mesh.material.color.set(0xf4f1a8));
-  seat.innerHTML = `<strong>${featureName(feature)}</strong><span>AC ${featureNumber(feature)} · ${featureDistrict(feature)}</span>`;
+  const reservation = feature.properties.reservation_2024;
+  const winnerParty = feature.properties.winner_party_2024;
+  const masterStatus = feature.properties.seat_master_status;
+  seat.innerHTML = `
+    <strong>${featureName(feature)}</strong>
+    <span>AC ${featureNumber(feature)} · ${featureDistrict(feature)}</span>
+    ${reservation ? `<span> · ${reservation}${winnerParty ? ` · 2024 winner: ${winnerParty}` : ""}</span>` : ""}
+    ${masterStatus ? `<span> · Seat master: ${masterStatus}</span>` : ""}
+  `;
 };
 
 const pick = (event) => {
@@ -144,7 +199,8 @@ const renderSeats = () => {
   visible.forEach((feature) => {
     const button = document.createElement("button");
     button.className = "seat-row";
-    button.innerHTML = `${featureName(feature)}<span>${featureNumber(feature)}</span>`;
+    const reservation = feature.properties.reservation_2024;
+    button.innerHTML = `${featureName(feature)}${reservation ? `<small>${reservation}</small>` : ""}<span>${featureNumber(feature)}</span>`;
     button.onclick = () => selectFeature(feature);
     seats.append(button);
   });

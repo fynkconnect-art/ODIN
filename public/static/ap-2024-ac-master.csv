@@ -1,0 +1,176 @@
+ac_no,ac_name_eci,reservation,winner_party_2024,boundary_name_datameet,boundary_old_district
+1,Ichchapuram,GEN,TDP,Ichchapuram,Srikakulam
+2,Palasa,GEN,TDP,Palasa,Srikakulam
+3,Tekkali,GEN,TDP,Tekkali,Srikakulam
+4,Pathapatnam,GEN,TDP,Pathapatnam,Srikakulam
+5,Srikakulam,GEN,TDP,Srikakulam,Srikakulam
+6,Amadalavalasa,GEN,TDP,Amadalavalasa,Srikakulam
+7,Etcherla,GEN,BJP,Etcherla,Srikakulam
+8,Narasannapeta,GEN,TDP,Narasannapeta,Srikakulam
+9,Rajam,SC,TDP,Rajam (SC),Srikakulam
+10,Palakonda,ST,JnP,Palakonda (ST),Srikakulam
+11,Kurupam,ST,TDP,Kurupam (ST),Vizianagaram
+12,Parvathipuram,SC,TDP,Parvathipuram (SC),Vizianagaram
+13,Salur,ST,TDP,Salur (ST),Vizianagaram
+14,Bobbili,GEN,TDP,Bobbili,Vizianagaram
+15,Cheepurupalle,GEN,TDP,Cheepurupalle,Vizianagaram
+16,Gajapathinagaram,GEN,TDP,Gajapathinagaram,Vizianagaram
+17,Nellimarla,GEN,JnP,Nellimarla,Vizianagaram
+18,Vizianagaram,GEN,TDP,Vizianagaram,Vizianagaram
+19,Srungavarapukota,GEN,TDP,Srungavarapukota,Vizianagaram
+20,Bhimili,GEN,TDP,Bhimili,Visakhapatnam
+21,Visakhapatnam East,GEN,TDP,Visakhapatnam East,Visakhapatnam
+22,Visakhapatnam South,GEN,JnP,Visakhapatnam South,Visakhapatnam
+23,Visakhapatnam North,GEN,BJP,Visakhapatnam North,Visakhapatnam
+24,Visakhapatnam West,GEN,TDP,Visakhapatnam West,Visakhapatnam
+25,Gajuwaka,GEN,TDP,Gajuwaka,Visakhapatnam
+26,Chodavaram,GEN,TDP,Chodavaram,Visakhapatnam
+27,Madugula,GEN,TDP,Madugula,Visakhapatnam
+28,Araku Valley,ST,YSRCP,Araku Valley (ST),Visakhapatnam
+29,Paderu,ST,YSRCP,Paderu (ST),Visakhapatnam
+30,Anakapalle,GEN,JnP,Anakapalle,Visakhapatnam
+31,Pendurthi,GEN,JnP,Pendurthi,Visakhapatnam
+32,Yelamanchili,GEN,JnP,Yelamanchili,Visakhapatnam
+33,Payakaraopet,SC,TDP,Payakaraopet (SC),Visakhapatnam
+34,Narsipatnam,GEN,TDP,Narsipatnam,Visakhapatnam
+35,Tuni,GEN,TDP,Tuni,East Godavari
+36,Prathipadu,GEN,TDP,Prathipadu,East Godavari
+37,Pithapuram,GEN,JnP,Pithapuram,East Godavari
+38,Kakinada Rural,GEN,JnP,Kakinada Rural,East Godavari
+39,Peddapuram,GEN,TDP,Peddapuram,East Godavari
+40,Anaparthy,GEN,BJP,Anaparthy,East Godavari
+41,Kakinada City,GEN,TDP,Kakinada City,East Godavari
+42,Ramachandrapuram,GEN,TDP,Ramachandrapuram,East Godavari
+43,Mummidivaram,GEN,TDP,Mummidivaram,East Godavari
+44,Amalapuram,SC,TDP,Amalapuram (SC),East Godavari
+45,Razole,SC,JnP,Razole (SC),East Godavari
+46,Gannavaram,SC,JnP,Gannavaram (SC),East Godavari
+47,Kothapeta,GEN,TDP,Kothapeta,East Godavari
+48,Mandapeta,GEN,TDP,Mandapeta,East Godavari
+49,Rajanagaram,GEN,JnP,Rajanagaram,East Godavari
+50,Rajahmundry City,GEN,TDP,Rajahmundry City,East Godavari
+51,Rajahmundry Rural,GEN,TDP,Rajahmundry Rural,East Godavari
+52,Jaggampeta,GEN,TDP,Jaggampeta,East Godavari
+53,Rampachodavaram,ST,TDP,Rampachodavaram(ST),East Godavari
+54,Kovvur,SC,TDP,Kovvur (SC),West Godavari
+55,Nidadavole,GEN,JnP,Nidadavole,West Godavari
+56,Achanta,GEN,TDP,Achanta,West Godavari
+57,Palacole,GEN,TDP,Palacole,West Godavari
+58,Narasapuram,GEN,JnP,Narasapuram,West Godavari
+59,Bhimavaram,GEN,JnP,Bhimavaram,West Godavari
+60,Undi,GEN,TDP,Undi,West Godavari
+61,Tanuku,GEN,TDP,Tanuku,West Godavari
+62,Tadepalligudem,GEN,JnP,Tadepalligudem,West Godavari
+63,Ungutur,GEN,JnP,Ungutur,West Godavari
+64,Denduluru,GEN,TDP,Denduluru,West Godavari
+65,Eluru,GEN,TDP,Eluru,West Godavari
+66,Gopalapuram,SC,TDP,Gopalapuram (SC),West Godavari
+67,Polavaram,ST,JnP,Polavaram (ST),West Godavari
+68,Chintalapudi,SC,TDP,Chintalapudi (SC),West Godavari
+69,Tiruvuru,SC,TDP,Tiruvuru (SC),Krishna
+70,Nuzvid,GEN,TDP,Nuzvid,Krishna
+71,Gannavaram,GEN,TDP,Gannavaram,Krishna
+72,Gudivada,GEN,TDP,Gudivada,Krishna
+73,Kaikalur,GEN,BJP,Kaikalur,Krishna
+74,Pedana,GEN,TDP,Pedana,Krishna
+75,Machilipatnam,GEN,TDP,Machilipatnam,Krishna
+76,Avanigadda,GEN,JnP,Avanigadda,Krishna
+77,Pamarru,SC,TDP,Pamarru (SC),Krishna
+78,Penamaluru,GEN,TDP,Penamaluru,Krishna
+79,Vijayawada West,GEN,BJP,Vijayawada West,Krishna
+80,Vijayawada Central,GEN,TDP,Vijayawada Central,Krishna
+81,Vijayawada East,GEN,TDP,Vijayawada East,Krishna
+82,Mylavaram,GEN,TDP,Mylavaram,Krishna
+83,Nandigama,SC,TDP,Nandigama (SC),Krishna
+84,Jaggayyapeta,GEN,TDP,Jaggayyapeta,Krishna
+85,Pedakurapadu,GEN,TDP,Pedakurapadu,Guntur
+86,Tadikonda,SC,TDP,Tadikonda (SC),Guntur
+87,Mangalagiri,GEN,TDP,Mangalagiri,Guntur
+88,Ponnur,GEN,TDP,Ponnur,Guntur
+89,Vemuru,SC,TDP,Vemuru (SC),Guntur
+90,Repalle,GEN,TDP,Repalle,Guntur
+91,Tenali,GEN,JnP,Tenali,Guntur
+92,Bapatla,GEN,TDP,Bapatla,Guntur
+93,Prathipadu,SC,TDP,Prathipadu (SC),Guntur
+94,Guntur West,GEN,TDP,Guntur West,Guntur
+95,Guntur East,GEN,TDP,Guntur East,Guntur
+96,Chilakaluripet,GEN,TDP,Chilakaluripet,Guntur
+97,Narasaraopet,GEN,TDP,Narasaraopet,Guntur
+98,Sattenapalle,GEN,TDP,Sattenapalle,Guntur
+99,Vinukonda,GEN,TDP,Vinukonda,Guntur
+100,Gurajala,GEN,TDP,Gurajala,Guntur
+101,Macherla,GEN,TDP,Macherla,Guntur
+102,Yerragondapalem,SC,YSRCP,Yerragondapalem (SC),Prakasam
+103,Darsi,GEN,YSRCP,Darsi,Prakasam
+104,Parchur,GEN,TDP,Parchur,Prakasam
+105,Addanki,GEN,TDP,Addanki,Prakasam
+106,Chirala,GEN,TDP,Chirala,Prakasam
+107,Santhanuthalapadu,SC,TDP,Santhanuthalapadu (SC),Prakasam
+108,Ongole,GEN,TDP,Ongole,Prakasam
+109,Kandukur,GEN,TDP,Kandukur,Prakasam
+110,Kondapi,SC,TDP,Kondapi (SC),Prakasam
+111,Markapuram,GEN,TDP,Markapuram,Prakasam
+112,Giddalur,GEN,TDP,Giddalur,Prakasam
+113,Kanigiri,GEN,TDP,Kanigiri,Prakasam
+114,Kavali,GEN,TDP,Kavali,Nellore
+115,Atmakur,GEN,TDP,Atmakur,Nellore
+116,Kovur,GEN,TDP,Kovur,Nellore
+117,Nellore City,GEN,TDP,Nellore City,Nellore
+118,Nellore Rural,GEN,TDP,Nellore Rural,Nellore
+119,Sarvepalli,GEN,TDP,Sarvepalli,Nellore
+120,Gudur,SC,TDP,Gudur (SC),Nellore
+121,Sullurpeta,SC,TDP,Sullurpeta (SC),Nellore
+122,Venkatagiri,GEN,TDP,Venkatagiri,Nellore
+123,Udayagiri,GEN,TDP,Udayagiri,Nellore
+124,Badvel,SC,YSRCP,Badvel (SC),Kadapa
+125,Rajampet,GEN,YSRCP,Rajampet,Kadapa
+126,Kadapa,GEN,TDP,Kadapa,Kadapa
+127,Kodur,SC,JnP,Kodur (SC),Kadapa
+128,Rayachoti,GEN,TDP,Rayachoti,Kadapa
+129,Pulivendla,GEN,YSRCP,Pulivendla,Kadapa
+130,Kamalapuram,GEN,TDP,Kamalapuram,Kadapa
+131,Jammalamadugu,GEN,BJP,Jammalamadugu,Kadapa
+132,Proddatur,GEN,TDP,Proddatur,Kadapa
+133,Mydukur,GEN,TDP,Mydukur,Kadapa
+134,Allagadda,GEN,TDP,Allagadda,Kurnool
+135,Srisailam,GEN,TDP,Srisailam,Kurnool
+136,Nandikotkur,SC,TDP,Nandikotkur (SC),Kurnool
+137,Kurnool,GEN,TDP,Kurnool,Kurnool
+138,Panyam,GEN,TDP,Panyam,Kurnool
+139,Nandyal,GEN,TDP,Nandyal,Kurnool
+140,Banaganapalle,GEN,TDP,Banaganapalle,Kurnool
+141,Dhone,GEN,TDP,Dhone,Kurnool
+142,Pattikonda,GEN,TDP,Pattikonda,Kurnool
+143,Kodumur,SC,TDP,Kodumur (SC),Kurnool
+144,Yemmiganur,GEN,TDP,Yemmiganur,Kurnool
+145,Mantralayam,GEN,YSRCP,Mantralayam,Kurnool
+146,Adoni,GEN,BJP,Adoni,Kurnool
+147,Alur,GEN,YSRCP,Alur,Kurnool
+148,Rayadurg,GEN,TDP,Rayadurg,Anantapur
+149,Uravakonda,GEN,TDP,Uravakonda,Anantapur
+150,Guntakal,GEN,TDP,Guntakal,Anantapur
+151,Tadpatri,GEN,TDP,Tadpatri,Anantapur
+152,Singanamala,SC,TDP,Singanamala (SC),Anantapur
+153,Anantapur Urban,GEN,TDP,Anantapur Urban,Anantapur
+154,Kalyandurg,GEN,TDP,Kalyandurg,Anantapur
+155,Raptadu,GEN,TDP,Raptadu,Anantapur
+156,Madakasira,SC,TDP,Madakasira (SC),Anantapur
+157,Hindupur,GEN,TDP,Hindupur,Anantapur
+158,Penukonda,GEN,TDP,Penukonda,Anantapur
+159,Puttaparthi,GEN,TDP,Puttaparthi,Anantapur
+160,Dharmavaram,GEN,BJP,Dharmavaram,Anantapur
+161,Kadiri,GEN,TDP,Kadiri,Anantapur
+162,Thamballapalle,GEN,YSRCP,Thamballapalle,Chittoor
+163,Pileru,GEN,TDP,Pileru,Chittoor
+164,Madanapalle,GEN,TDP,Madanapalle,Chittoor
+165,Punganur,GEN,YSRCP,Punganur,Chittoor
+166,Chandragiri,GEN,TDP,Chandragiri,Chittoor
+167,Tirupati,GEN,JnP,Tirupati,Chittoor
+168,Srikalahasti,GEN,TDP,Srikalahasti,Chittoor
+169,Satyavedu,SC,TDP,Satyavedu (SC),Chittoor
+170,Nagari,GEN,TDP,Nagari,Chittoor
+171,Gangadhara Nellore,SC,TDP,Gangadhara Nellore (SC),Chittoor
+172,Chittoor,GEN,TDP,Chittoor,Chittoor
+173,Puthalapattu,SC,TDP,Puthalapattu (SC),Chittoor
+174,Palamaner,GEN,TDP,Palamaner,Chittoor
+175,Kuppam,GEN,TDP,Kuppam,Chittoor
