@@ -3,6 +3,7 @@ import { callApi } from "./api.js";
 import { isRestrictedHeader, parseCsv, validateCsvHeaders } from "./csv-validation.js";
 import { normalizeImportRows } from "./import-normalization.js";
 import { enqueueResponse, listQueuedResponses, removeQueuedResponse } from "./offline-queue.js";
+import { disposeGeography3d, mountGeography3d } from "./geography-3d.js";
 import {
   buildQuestionnaireResponses,
   CONSENT_VERSION,
@@ -54,6 +55,7 @@ const state = {
   queuedResponses: [],
   partyConfig: [],
   partyOrder: [],
+  mapMode: "3d",
   termsAccepted: localStorage.getItem(TERMS_ACCEPTANCE_KEY) === TERMS_VERSION
 };
 
@@ -226,6 +228,9 @@ function geometryBounds(geojson) {
 }
 
 function mapCanvas(geojson, compact = false) {
+  if (!compact && state.mapMode === "3d") {
+    return `<div class="map-canvas map-loaded geography-3d-shell"><div id="geography-3d" class="geography-3d"></div><div class="map-3d-controls"><button type="button" data-action="reset-3d">Reset view</button><span>Drag to orbit · Scroll to zoom</span></div><div class="map-overlay"><strong>${geojson.features.length} features</strong><span>${state.geojsonPersisted ? "Saved boundary data" : "Local GeoJSON preview"}</span></div></div>`;
+  }
   const bounds = geometryBounds(geojson);
   const features = (geojson.features || []).slice(0, compact ? 80 : 400);
   const shapes = features.map((feature, index) => {
@@ -241,8 +246,8 @@ function geographyView() {
   const detail = state.selectedIndex !== null && state.geojson?.features?.[state.selectedIndex]
     ? featureDetail(state.geojson.features[state.selectedIndex])
     : `<div class="details-empty"><span class="empty-icon">${icon("eye")}</span><strong>Select a feature</strong><p>Choose a polygon to inspect its non-sensitive properties.</p></div>`;
-  return `${pageHeading("GEOGRAPHY", "Map & geography", "Preview and store verified administrative boundary geometry.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import GeoJSON</button>`)}
-  <div class="map-toolbar panel"><div class="scope-search"><label>Search feature properties</label><input id="feature-search" placeholder="Search names or properties"></div><button class="button button-secondary" data-action="open-geo">${icon("map")} Load boundary file</button></div>
+  return `${pageHeading("GEOGRAPHY", "Map & geography", "Explore verified administrative boundary geometry in interactive 2D or 3D.", `<button class="button button-primary" data-action="open-geo">${icon("upload")} Import GeoJSON</button>`)}
+  <div class="map-toolbar panel"><div class="scope-search"><label>Search feature properties</label><input id="feature-search" placeholder="Search names or properties"></div><div class="map-view-toggle" aria-label="Map view"><button type="button" class="button ${state.mapMode === "2d" ? "button-primary" : "button-secondary"}" data-action="map-2d">2D</button><button type="button" class="button ${state.mapMode === "3d" ? "button-primary" : "button-secondary"}" data-action="map-3d">3D</button></div><button class="button button-secondary" data-action="open-geo">${icon("map")} Load boundary file</button></div>
   <section class="geography-layout"><article class="panel large-map-panel"><div class="panel-heading"><div><div class="panel-kicker">BOUNDARY PREVIEW</div><h2>${hasMap ? "Loaded geometry" : "No geometry loaded"}</h2><p>${hasMap ? "Select a polygon to inspect properties." : "Load saved boundaries or preview a GeoJSON file."}</p></div><span class="tag tag-neutral">${hasMap ? `${state.geojson.features.length} features` : "Empty"}</span></div>${hasMap ? mapCanvas(state.geojson) : `<div class="map-canvas map-empty"><div class="map-grid-pattern"></div><div class="map-empty-content"><span class="map-empty-icon">${icon("map")}</span><strong>No boundary features available</strong><span>Import administrative units before saving their boundary geometry.</span><button class="button button-primary" data-action="open-geo">${icon("upload")} Choose GeoJSON</button></div></div>`}</article>
   <aside class="panel geography-side"><div class="panel-heading"><div><div class="panel-kicker">FEATURE DETAIL</div><h2>Properties</h2></div></div>${detail}<div class="side-divider"></div><div class="panel-kicker">LAYERS</div><div class="layer-row"><span><input type="checkbox" checked disabled> Boundary geometry</span><span class="tag tag-green">Active</span></div><p class="side-caption">Personal coordinates and direct identifiers are excluded from detail panels.</p></aside></section>
   ${hasMap ? `${boundaryImportPanel()}<article class="panel table-panel"><div class="panel-heading"><div><div class="panel-kicker">FEATURE TABLE</div><h2>Loaded features</h2></div><span class="table-caption">${state.geojson.features.length} records</span></div>${featureTable(state.geojson.features)}</article>${state.boundaryHasMore ? `<button class="button button-secondary full-button" data-action="load-more-boundaries">Load more saved boundaries</button>` : ""}` : ""}`;
@@ -519,7 +524,23 @@ function render() {
   updateAccountUi();
   updateQuestionnaireEligibility();
   updateQ1b();
+  mountActiveGeography();
   appContent.focus({ preventScroll: true });
+}
+
+function mountActiveGeography() {
+  if (state.view !== "geography" || state.mapMode !== "3d" || !state.geojson) {
+    disposeGeography3d();
+    return;
+  }
+  const container = document.querySelector("#geography-3d");
+  if (container) {
+    mountGeography3d(container, state.geojson, (featureIndex) => {
+      state.selectedIndex = featureIndex;
+      state.selectedFeature = state.geojson.features[featureIndex];
+      render();
+    });
+  }
 }
 
 function updateAccountUi() {
@@ -1035,6 +1056,26 @@ document.addEventListener("click", (event) => {
   if (action === "close-auth") authDialog.close();
   if (action === "sync-queue") syncQueuedResponses();
   if (action === "open-auth") openAuth();
+  if (action === "map-2d") {
+    disposeGeography3d();
+    state.mapMode = "2d";
+    render();
+  }
+  if (action === "map-3d") {
+    state.mapMode = "3d";
+    render();
+  }
+  if (action === "reset-3d") {
+    disposeGeography3d();
+    const container = document.querySelector("#geography-3d");
+    if (container && state.geojson) {
+      mountGeography3d(container, state.geojson, (featureIndex) => {
+        state.selectedIndex = featureIndex;
+        state.selectedFeature = state.geojson.features[featureIndex];
+        render();
+      });
+    }
+  }
   if (action === "accept-terms") {
     localStorage.setItem(TERMS_ACCEPTANCE_KEY, TERMS_VERSION);
     state.termsAccepted = true;
