@@ -2,6 +2,17 @@
 
 Local-first prototype for the supplied Andhra Pradesh statewide research blueprint.
 
+## Production status
+
+This repository is a prototype and is **not yet a source-of-record or officially verified
+constituency-boundary system**. The community constituency view is exploratory; do not
+present it as official 2024 ECI/Gazette GIS. Production release additionally requires
+approved data sources, Supabase staging/production verification, legal and privacy review,
+operations procedures, and monitored deployment approvals.
+
+The repository includes CI for syntax checks, tests, and production builds. Vercel
+deployment metadata includes baseline browser security headers and immutable asset caching.
+
 ## Run locally
 
 Requires Node.js 20 or later. No package installation is needed.

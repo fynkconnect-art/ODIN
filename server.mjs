@@ -11,6 +11,7 @@ const root = existsSync(distRoot) ? distRoot : publicRoot;
 const port = Number(process.env.PORT || 4173);
 const types = {
   ".css": "text/css; charset=utf-8",
+  ".geojson": "application/geo+json; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".ico": "image/x-icon",
   ".js": "text/javascript; charset=utf-8",
@@ -43,7 +44,12 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
+  const relativePath =
+    decodedPath === "/"
+      ? "index.html"
+      : decodedPath === "/ap-175-constituencies"
+        ? "ap-175-constituencies.html"
+        : decodedPath.replace(/^\/+/, "");
   const filePath = isTemplateRequest
     ? path.resolve(projectRoot, "database", "templates", "statewide_master_data_template.xlsx")
     : path.resolve(root, relativePath);

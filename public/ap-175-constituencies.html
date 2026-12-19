@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Andhra Pradesh 175 Constituency Community Baseline</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #17231f;
+        --muted: #68766f;
+        --line: #dfe6e1;
+        --paper: #fff;
+        --canvas: #eef3ef;
+        --accent: #176b55;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; height: 100vh; overflow: hidden; color: var(--ink); background: var(--canvas); font-family: "Segoe UI", system-ui, sans-serif; }
+      .shell { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+      header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--paper); border-bottom: 1px solid var(--line); z-index: 3; }
+      .back { color: var(--ink); text-decoration: none; font-weight: 700; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+      h1 { margin: 0; font-size: 18px; flex: 1; }
+      .notice { flex-basis: 100%; padding: 7px 10px; border: 1px solid #d7b85f; border-radius: 8px; background: #fff8dc; color: #5e4b18; font-size: 12px; }
+      .notice strong { color: #7a2f24; }
+      main { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+      #map { min-width: 0; min-height: 0; position: relative; overflow: hidden; background: radial-gradient(circle at 50% 45%, #fff 0, #edf3ef 68%, #dde7df 100%); }
+      #map canvas { width: 100%; height: 100%; display: block; }
+      aside { min-height: 0; overflow: auto; padding: 14px; background: var(--paper); border-left: 1px solid var(--line); }
+      aside h2 { margin: 0 0 8px; font-size: 15px; }
+      aside p { margin: 7px 0; color: var(--muted); font-size: 12px; }
+      #seat { min-height: 76px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #fafcfb; }
+      #seat strong { display: block; font-size: 16px; }
+      #seat span { color: var(--muted); font-size: 12px; }
+      .search { width: 100%; margin: 12px 0 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+      #seats { max-height: calc(100vh - 330px); overflow: auto; }
+      .seat-row { width: 100%; border: 0; border-bottom: 1px solid #edf1ee; background: transparent; color: var(--ink); text-align: left; padding: 7px 4px; cursor: pointer; }
+      .seat-row:hover { background: #eef6f1; }
+      .seat-row span { float: right; color: var(--muted); }
+      #tip { position: absolute; display: none; pointer-events: none; z-index: 2; background: #17231f; color: #fff; border-radius: 5px; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+      .loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+      @media (max-width: 760px) {
+        body { height: auto; overflow: auto; }
+        .shell { min-height: 100vh; grid-template-rows: auto auto 1fr; }
+        h1 { flex-basis: calc(100% - 90px); font-size: 16px; }
+        main { grid-template-columns: 1fr; grid-template-rows: 58vh auto; }
+        aside { border-left: 0; border-top: 1px solid var(--line); max-height: none; }
+        #seats { max-height: 260px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <a class="back" href="/">← AP 2029</a>
+        <h1>AP 175 Constituency Community Baseline</h1>
+        <div class="notice"><strong>Exploratory only:</strong> DataMeet community 2008-delimitation-era geometry. 175 polygons and remapped seat numbers; not verified official 2024 ECI/Gazette GIS. CC BY 2.5 IN; DataMeet attribution required.</div>
+      </header>
+      <main>
+        <div id="map"><div class="loading" id="loading">Loading 175 constituency geometry…</div><div id="tip"></div></div>
+        <aside>
+          <h2>Constituency detail</h2>
+          <div id="seat"><strong>No constituency selected</strong><span>Click a polygon or seat list item.</span></div>
+          <input id="search" class="search" type="search" placeholder="Search constituency" aria-label="Search constituency" />
+          <div id="seats"></div>
+          <p>Source: DataMeet/maps assembly-constituencies. AC_NO remapped by subtracting 119 from source range 120–294.</p>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/ap-community-175.js"></script>
+  </body>
+</html>

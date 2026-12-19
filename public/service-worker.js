@@ -1,9 +1,11 @@
-const CACHE_NAME = "ap-2029-shell-v3";
-const APP_SHELL = ["/", "/styles.css", "/app.js", "/csv-validation.js", "/manifest.webmanifest", "/favicon.svg"];
-const SHELL_PATHS = new Set(APP_SHELL);
+const CACHE_NAME = "ap-2029-shell-v5";
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.add("/").catch(() => undefined)
+    )
+  );
   self.skipWaiting();
 });
 
@@ -19,7 +21,15 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const requestUrl = new URL(event.request.url);
-  if (requestUrl.origin !== self.location.origin || !SHELL_PATHS.has(requestUrl.pathname)) {
+  if (requestUrl.origin !== self.location.origin) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+  if (event.request.mode === "navigate") {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+  if (!["style", "script", "image"].includes(event.request.destination)) {
     event.respondWith(fetch(event.request));
     return;
   }

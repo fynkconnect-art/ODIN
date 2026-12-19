@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Privacy-first statewide geography and public-opinion research prototype for Andhra Pradesh.",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4173",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check public/app.js && node --check public/questionnaire.js && node --check public/geography-3d.js && node --check public/csv-validation.js && node --check public/supabase-client.js && node --check public/api.js && node --check public/offline-queue.js",
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/ap-community-175.js && node --check public/questionnaire.js && node --check public/geography-3d.js && node --check public/csv-validation.js && node --check public/supabase-client.js && node --check public/api.js && node --check public/offline-queue.js",
     "test": "node --test"
   },
   "dependencies": {

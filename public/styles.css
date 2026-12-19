@@ -42,7 +42,7 @@ a { color: inherit; }
 .workspace-label, .panel-kicker, .eyebrow { color: #86918b; font-size: 9px; font-weight: 700; letter-spacing: 1.18px; }
 .workspace-label { padding: 0 12px 10px; }
 .primary-nav { display: grid; gap: 4px; }
-.nav-link { display: flex; min-height: 42px; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #6a7771; text-align: left; font-size: 12px; font-weight: 500; transition: background .15s, color .15s; }
+.nav-link { display: flex; min-height: 42px; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #6a7771; text-align: left; font-size: 12px; font-weight: 500; text-decoration: none; transition: background .15s, color .15s; }
 .nav-link:hover { background: #f5f8f5; color: var(--green-dark); }
 .nav-link.active { background: #edf5ef; color: var(--green-dark); font-weight: 700; }
 .nav-icon { display: inline-flex; width: 16px; height: 18px; align-items: center; justify-content: center; color: inherit; font-size: 17px; }
