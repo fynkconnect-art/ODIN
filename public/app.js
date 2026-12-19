@@ -4,6 +4,9 @@ import { isRestrictedHeader, parseCsv, validateCsvHeaders } from "./csv-validati
 import { normalizeImportRows } from "./import-normalization.js";
 import { enqueueResponse, listQueuedResponses, removeQueuedResponse } from "./offline-queue.js";
 
+const TERMS_VERSION = "AP2029-T&C-v1";
+const TERMS_ACCEPTANCE_KEY = "ap2029_terms_acceptance";
+
 const appContent = document.querySelector("#app-content");
 const topbarSection = document.querySelector("#topbar-section");
 const authButton = document.querySelector("#auth-button");
@@ -40,7 +43,8 @@ const state = {
   importLog: [],
   csvData: null,
   profile: null,
-  queuedResponses: []
+  queuedResponses: [],
+  termsAccepted: localStorage.getItem(TERMS_ACCEPTANCE_KEY) === TERMS_VERSION
 };
 
 const viewNames = {
@@ -50,7 +54,8 @@ const viewNames = {
   surveys: "Survey waves",
   sources: "Source register",
   imports: "Data imports",
-  safeguards: "Privacy & safeguards"
+  safeguards: "Privacy & safeguards",
+  terms: "Terms & conditions"
 };
 
 const iconPaths = {
@@ -408,8 +413,29 @@ function safeguardsView() {
   <article class="panel legal-note note-panel"><span class="note-icon">${icon("info")}</span><div><strong>Before production use</strong><p>Obtain current privacy, election-law, fieldwork and data-sharing approvals. Review the SQL migrations and edge-function policies with a security-qualified reviewer.</p></div></article>`;
 }
 
+function termsView() {
+  const sections = [
+    ["01", "Purpose", "AP 2029 is a research and planning workspace for approved geography, election, survey and source-provenance data. It is not a prediction, campaign, voter-targeting or individual profiling service."],
+    ["02", "Eligibility", "Use is limited to approved accounts and assigned roles. You must not share credentials or access data outside your approved geography scope."],
+    ["03", "Consent and survey participation", "Every respondent must receive the approved consent script, be told who sponsors the survey, and voluntarily agree before questions begin. A respondent may skip questions or stop at any time."],
+    ["04", "Data minimization", "Do not collect or store names, phone numbers, voter IDs, exact addresses, exact coordinates or other direct identifiers. Only the approved response fields may be captured."],
+    ["05", "Privacy and retention", "Restricted responses must use the approved retention date and deletion process. Aggregate outputs must use geography-level reporting and small-cell suppression."],
+    ["06", "Election-law and disclosure rules", "Election schedules, model-code periods, silence periods, exit-poll restrictions and campaign-use rules must be checked by qualified counsel before fieldwork or publication."],
+    ["07", "Data accuracy", "Data is source-linked but may contain limitations. You must verify official references before legal, election, campaign or public-use decisions."],
+    ["08", "Responsible use", "Do not use the platform to harass, discriminate, manipulate, target or identify individuals. No survey result may be presented as a guaranteed election outcome."]
+  ];
+  const accepted = state.termsAccepted
+    ? `<div class="safeguard-banner"><span>${icon("check")}</span><div><strong>Terms accepted</strong><p>${TERMS_VERSION} was accepted on this browser. You still need legal review and fieldwork approval.</p></div></div>`
+    : `<div class="safeguard-banner"><span>${icon("info")}</span><div><strong>Acceptance required for fieldwork</strong><p>Read the terms below, then accept them before creating a fieldwork wave.</p></div></div>`;
+  return `${pageHeading("LEGAL", "Terms & conditions", "Review the rules for responsible use of AP 2029 and survey fieldwork.", "")}
+  ${accepted}
+  <section class="safeguards-grid">${sections.map(([number, title, description]) => `<article class="panel safeguard-card"><span class="safeguard-index">${number}</span><div><h2>${title}</h2><p>${description}</p></div></article>`).join("")}</section>
+  <article class="panel legal-note note-panel"><span class="note-icon">${icon("info")}</span><div><strong>Terms acceptance is not legal approval</strong><p>These terms are operational guidance, not legal advice. Qualified counsel must approve consent, DPDP, election-law, sponsor-disclosure and retention requirements before fieldwork.</p></div></article>
+  <article class="panel import-target-panel"><div class="panel-heading"><div><div class="panel-kicker">ACCEPTANCE</div><h2>${TERMS_VERSION}</h2><p>Acceptance is recorded in this browser and attached to fieldwork-wave creation.</p></div></div><button class="button button-primary" data-action="accept-terms" ${state.termsAccepted ? "disabled" : ""}>${state.termsAccepted ? "Terms accepted" : "I accept these terms"}</button></article>`;
+}
+
 function render() {
-  const renderers = { overview: overviewView, geography: geographyView, elections: electionsView, surveys: surveysView, sources: sourcesView, imports: importsView, safeguards: safeguardsView };
+  const renderers = { overview: overviewView, geography: geographyView, elections: electionsView, surveys: surveysView, sources: sourcesView, imports: importsView, safeguards: safeguardsView, terms: termsView };
   appContent.innerHTML = renderers[state.view]();
   topbarSection.textContent = viewNames[state.view];
   document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === state.view));
@@ -636,6 +662,15 @@ async function saveSurveyWave(form) {
     return;
   }
   const values = Object.fromEntries(new FormData(form));
+  if (values.status === "fieldwork" && !state.termsAccepted) {
+    toast("Accept the Terms & Conditions before creating a fieldwork wave.", true);
+    switchView("terms");
+    return;
+  }
+  if (values.status === "fieldwork" && !String(values.legal_review_reference || "").trim()) {
+    toast("A legal review reference is required before fieldwork.", true);
+    return;
+  }
   const wave = {
     wave_id: String(values.wave_id || `WAVE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`).trim(),
     wave_name: String(values.wave_name).trim(),
@@ -645,7 +680,8 @@ async function saveSurveyWave(form) {
     questionnaire_version: String(values.questionnaire_version).trim(),
     consent_version: String(values.consent_version).trim(),
     status: values.status,
-    legal_review_reference: String(values.legal_review_reference || "").trim() || null
+    legal_review_reference: String(values.legal_review_reference || "").trim() || null,
+    terms_accepted: values.status === "fieldwork" ? state.termsAccepted : false
   };
   try {
     await callApi("survey-waves", { method: "POST", body: wave });
@@ -904,6 +940,12 @@ document.addEventListener("click", (event) => {
   if (action === "close-auth") authDialog.close();
   if (action === "sync-queue") syncQueuedResponses();
   if (action === "open-auth") openAuth();
+  if (action === "accept-terms") {
+    localStorage.setItem(TERMS_ACCEPTANCE_KEY, TERMS_VERSION);
+    state.termsAccepted = true;
+    render();
+    toast("Terms & Conditions accepted.");
+  }
   if (action === "run-import") importCsvData();
   if (action === "clear-election-filters") {
     const year = document.querySelector("#election-year");

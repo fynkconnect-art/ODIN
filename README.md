@@ -20,6 +20,7 @@ Open <http://127.0.0.1:4173>. The app is an installable static PWA shell; its se
 - Supabase sign-in, role-aware account status and authenticated production API access when environment variables are configured.
 - Production-backed sources, survey waves, survey aggregates, election results and paginated administrative/constituency boundary loading.
 - Survey-wave fieldwork is gated by a non-empty legal review reference; restricted response synchronization requires an approved fieldwork wave.
+- Survey-wave fieldwork also requires AP 2029 Terms & Conditions v1 acceptance, recorded with the accepting user and timestamp.
 - CSV structure checks that require non-empty `source_id` values and reject common direct-identifier and individual-response columns. File contents are read locally and discarded after validation.
 - Privacy, provenance and production-readiness guidance.
 - Supplied PostGIS foundation and migration scripts in `database/migrations/`, plus the workbook template in `database/templates/`.

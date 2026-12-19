@@ -9,6 +9,7 @@ const corsHeaders = {
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const TERMS_VERSION = "AP2029-T&C-v1";
 
 const authClient = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { persistSession: false, autoRefreshToken: false }
@@ -142,6 +143,9 @@ function validateWave(body: Record<string, unknown>) {
   }
   if (body.status === "fieldwork" && !requireNonEmpty(body.legal_review_reference)) {
     throw new Error("legal_review_reference is required before fieldwork");
+  }
+  if (body.status === "fieldwork" && body.terms_accepted !== true) {
+    throw new Error("Terms & Conditions acceptance is required before fieldwork");
   }
 }
 
@@ -300,7 +304,14 @@ Deno.serve(async (request) => {
     if (request.method === "POST" && path === "survey-waves") {
       if (!requireRole(profile, ["platform_admin", "state_analyst"])) return json({ error: "Insufficient role" }, 403);
       validateWave(body);
-      const { error } = await fromSchema("research.survey_wave").upsert(body, { onConflict: "wave_id" });
+      const waveRow = { ...body };
+      delete waveRow.terms_accepted;
+      if (body.status === "fieldwork") {
+        waveRow.terms_version = TERMS_VERSION;
+        waveRow.terms_accepted_at = new Date().toISOString();
+        waveRow.terms_accepted_by = user.id;
+      }
+      const { error } = await fromSchema("research.survey_wave").upsert(waveRow, { onConflict: "wave_id" });
       if (error) throw error;
       await auditEvent(user.id, "survey_wave.upsert", "survey_wave", String(body.wave_id), "Plan or update survey wave");
       return json({ ok: true, wave_id: body.wave_id });
@@ -316,11 +327,18 @@ Deno.serve(async (request) => {
         return json({ error: "Geography is outside the assigned scope" }, 403);
       }
       const { data: wave, error: waveError } = await fromSchema("research.survey_wave")
-        .select("status, legal_review_reference")
+        .select("status, legal_review_reference, terms_version, terms_accepted_at, terms_accepted_by")
         .eq("wave_id", body.wave_id)
         .maybeSingle();
       if (waveError) throw waveError;
-      if (!wave || wave.status !== "fieldwork" || !wave.legal_review_reference) {
+      if (
+        !wave
+        || wave.status !== "fieldwork"
+        || !wave.legal_review_reference
+        || wave.terms_version !== TERMS_VERSION
+        || !wave.terms_accepted_at
+        || !wave.terms_accepted_by
+      ) {
         return json({ error: "Survey wave is not approved for fieldwork" }, 403);
       }
       const responseRow = {
