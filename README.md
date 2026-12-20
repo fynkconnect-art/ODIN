@@ -1,6 +1,6 @@
 # AP 2029 Statewide Platform
 
-Local-first prototype for the supplied Andhra Pradesh statewide research blueprint.
+Statewide research workspace for Andhra Pradesh geography, election records and public-opinion research.
 
 ## Release status
 

@@ -1,7 +1,7 @@
 {
   "name": "AP 2029 Statewide Platform",
   "short_name": "AP 2029",
-  "description": "Local prototype for statewide geography and aggregate research.",
+  "description": "Statewide geography, election records, public-opinion research and source provenance.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f7f4",
