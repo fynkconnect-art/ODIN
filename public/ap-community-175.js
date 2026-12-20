@@ -8,11 +8,11 @@ const seat = document.querySelector("#seat");
 const seats = document.querySelector("#seats");
 const search = document.querySelector("#search");
 
-const response = await fetch("/ap-community-175.geojson");
+const response = await fetch("/static/ap-community-175.geojson");
 if (!response.ok) throw new Error(`Could not load constituency GeoJSON (${response.status})`);
 const geojson = await response.json();
 
-const masterResponse = await fetch("/ap-2024-ac-master.csv");
+const masterResponse = await fetch("/static/ap-2024-ac-master.csv");
 if (!masterResponse.ok) throw new Error(`Could not load 2024 seat master (${masterResponse.status})`);
 const masterText = await masterResponse.text();
 
